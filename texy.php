@@ -1,0 +1,40 @@
+
+<?php
+/**
+ * Plugin Name:       WP Texy!
+ * Description:       Text-to-HTML processing with Texy! for WordPress: engine, profiles and safe mode. Foundation for the Texyla editor plugin.
+ * Version:           0.0.2
+ * Requires PHP:      8.4
+ * Author:            Petr Vaněk
+ * License:           GPL-2.0-or-later
+ * Text Domain:       wp-texy
+ * Domain Path:       /languages
+ */
+
+defined('ABSPATH') || exit;
+
+define('WP_TEXY_VERSION', '0.0.2');
+
+/**
+ * Verze veřejného API.
+ * Jiné pluginy (Texyla) si podle ní ověřují kompatibilitu.
+ */
+define('WP_TEXY_API_VERSION', 1);
+
+define('WP_TEXY_FILE', __FILE__);
+define('WP_TEXY_DIR', plugin_dir_path(__FILE__));
+
+// Requirements.php musí zůstat kompatibilní s PHP 7.4,
+// protože se načítá ještě před kontrolou požadované verze PHP.
+require_once WP_TEXY_DIR . 'src/Compat/Requirements.php';
+
+(static function (): void {
+    $problem = \WpTexy\Compat\Requirements::check(WP_TEXY_DIR);
+
+    if ($problem !== null) {
+        \WpTexy\Compat\Requirements::report($problem);
+        return;
+    }
+
+    \WpTexy\Plugin::boot();
+})();

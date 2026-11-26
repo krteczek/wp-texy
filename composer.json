@@ -1,0 +1,35 @@
+
+{
+    "name": "petr/wp-texy",
+    "description": "WordPress plugin WP Texy!: zpracování textu v Texy! syntaxi, profily a Safe Mode.",
+    "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
+    "require": {
+        "php": ">=8.4",
+        "texy/texy": "^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "WpTexy\\": "src/"
+        }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    },
+    "authors": [
+        {
+            "name": "Petr Vaněk",
+            "email": "krteczek01@gmail.com"
+        }
+    ],
+    "minimum-stability": "stable",
+        
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "phpstan/phpstan-strict-rules": "^2.0",
+        "phpstan/phpstan-deprecation-rules": "^2.0"
+    },
+    "version": "0.0.2"
+
+}

@@ -1,0 +1,7 @@
+/vendor/
+.phpunit.cache/
+.phpstan/cache/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
