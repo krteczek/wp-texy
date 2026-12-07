@@ -13,35 +13,56 @@ use Texy\Texy;
  * do konfigurace Texy 4.x.
  *
  * Postup:
- * 1. getWordPressConfig() – získá nastavení WordPressu.
+ * 1. getWordPressConfig() – získá nastavení WordPressu (kontext + autor).
  * 2. translate()         – převede nastavení do konfigurace Texy.
  * 3. setTexyConfig()     – nastaví konfiguraci konkrétní Texy instance.
+ *
+ * Kontext (`post`, `comment`, …) určuje, který KSES whitelist se použije.
+ * Autor určuje, zda platí `unfiltered_html`. Bez autora se použije
+ * aktuální uživatel; v renderu se vždy předává autor obsahu.
  */
 final class WpToTexyConfigTranslator
 {
     /**
-     * Získá aktuální oprávnění uživatele
-     * a seznam povolených HTML značek WordPressu.
+     * Získá oprávnění autora a seznam povolených HTML značek
+     * pro daný KSES kontext.
+     *
+     * @return array{unfiltered_html: bool, allowed_html: array<string, mixed>}
      */
-    public function getWordPressConfig(): array
+    public function getWordPressConfig(?int $userId = null, string $context = 'post'): array
     {
-        if (
-            !function_exists('current_user_can')
-            || !function_exists('wp_kses_allowed_html')
-        ) {
-            throw new LogicException(
-                'WordPress API není dostupné.'
-            );
+        if (!function_exists('wp_kses_allowed_html')) {
+            throw new LogicException('WordPress API není dostupné.');
         }
 
+        if ($userId === null && !function_exists('current_user_can')) {
+            throw new LogicException('WordPress API není dostupné.');
+        }
+
+        if ($userId !== null && !function_exists('user_can')) {
+            throw new LogicException('WordPress API není dostupné.');
+        }
+
+        $unfilteredHtml = $userId === null
+            ? current_user_can('unfiltered_html')
+            : user_can($userId, 'unfiltered_html');
+
         return [
-            'unfiltered_html' => current_user_can('unfiltered_html'),
-            'allowed_html'    => wp_kses_allowed_html('post'),
+            'unfiltered_html' => $unfilteredHtml,
+            'allowed_html' => wp_kses_allowed_html($context),
         ];
     }
 
     /**
      * Přeloží konfiguraci WordPressu do konfigurace Texy.
+     *
+     * @param array<string, mixed> $wordpressConfig
+     * @return array{
+     *     allowedSyntax: array<string, bool>,
+     *     allowedTags: bool|array<string, bool|list<string>>,
+     *     allowedClasses: bool,
+     *     allowedStyles: bool
+     * }
      */
     public function translate(array $wordpressConfig): array
     {
@@ -50,7 +71,7 @@ final class WpToTexyConfigTranslator
             || !is_bool($wordpressConfig['unfiltered_html'])
         ) {
             throw new InvalidArgumentException(
-                'Chybí platná informace o oprávnění unfiltered_html.'
+                'Chybí platná informace o oprávnění unfiltered_html.',
             );
         }
 
@@ -59,17 +80,20 @@ final class WpToTexyConfigTranslator
             || !is_array($wordpressConfig['allowed_html'])
         ) {
             throw new InvalidArgumentException(
-                'Chybí platný seznam povoleného HTML.'
+                'Chybí platný seznam povoleného HTML.',
             );
         }
 
-        // Uživatel s unfiltered_html může používat libovolné HTML.
+        // Uživatel s unfiltered_html může používat libovolné HTML
+        // a WordPress mu třídy ani styly neomezuje.
         if ($wordpressConfig['unfiltered_html']) {
             $allowedTags = true;
+            $allowedClasses = true;
+            $allowedStyles = true;
         } else {
-            $allowedTags = $this->translateAllowedTags(
-                $wordpressConfig['allowed_html']
-            );
+            $allowedTags = $this->translateAllowedTags($wordpressConfig['allowed_html']);
+            $allowedClasses = false;
+            $allowedStyles = false;
         }
 
         return [
@@ -77,16 +101,38 @@ final class WpToTexyConfigTranslator
                 'html/tag' => true,
             ],
             'allowedTags' => $allowedTags,
+            'allowedClasses' => $allowedClasses,
+            'allowedStyles' => $allowedStyles,
         ];
     }
 
     /**
-     * Nastaví přeloženou konfiguraci do Texy instance.
+     * Vrátí jen seznam povolených HTML značek pro daný kontext a autora.
+     *
+     * @return bool|array<string, bool|list<string>>
      */
-    public function setTexyConfig(
-        Texy $texy,
-        array $texyConfig
-    ): void {
+    public function allowedTagsFor(string $context = 'post', ?int $userId = null): bool|array
+    {
+        $config = $this->translate($this->getWordPressConfig($userId, $context));
+
+        return $config['allowedTags'];
+    }
+
+    /**
+     * Nastaví přeloženou konfiguraci do Texy instance.
+     *
+     * Neznámá syntaxe je chyba, ne tiché ignorování: překlep v profilu
+     * by jinak znamenal, že se „nic nestalo“.
+     *
+     * @param array{
+     *     allowedTags: bool|array<string, bool|list<string>>,
+     *     allowedClasses?: bool|list<string>,
+     *     allowedStyles?: bool|list<string>,
+     *     allowedSyntax?: array<string, bool>
+     * } $texyConfig
+     */
+    public function setTexyConfig(Texy $texy, array $texyConfig): void
+    {
         if (
             !array_key_exists('allowedTags', $texyConfig)
             || (
@@ -94,36 +140,44 @@ final class WpToTexyConfigTranslator
                 && !is_array($texyConfig['allowedTags'])
             )
         ) {
-            throw new InvalidArgumentException(
-                'Neplatná konfigurace allowedTags.'
-            );
+            throw new InvalidArgumentException('Neplatná konfigurace allowedTags.');
         }
 
-        if (
-            isset($texyConfig['allowedSyntax'])
-            && is_array($texyConfig['allowedSyntax'])
-        ) {
+        if (isset($texyConfig['allowedSyntax'])) {
+            if (!is_array($texyConfig['allowedSyntax'])) {
+                throw new InvalidArgumentException('Neplatná konfigurace allowedSyntax.');
+            }
+
             foreach ($texyConfig['allowedSyntax'] as $key => $value) {
-                if (
-                    is_string($key)
-                    && is_bool($value)
-                    && array_key_exists($key, $texy->allowedSyntax)
-                ) {
-                    $texy->allowedSyntax[$key] = $value;
+                if (!is_string($key) || !is_bool($value)) {
+                    throw new InvalidArgumentException(
+                        'Položka allowedSyntax musí být typu syntaxe => bool.',
+                    );
                 }
+
+                if (!array_key_exists($key, $texy->allowedSyntax)) {
+                    throw new InvalidArgumentException(sprintf(
+                        'Neznámá Texy syntaxe "%s".',
+                        $key,
+                    ));
+                }
+
+                $texy->allowedSyntax[$key] = $value;
             }
         }
 
         $texy->htmlPolicy->allowedTags = $texyConfig['allowedTags'];
+        // Chybějící pravidla se zavírají, nikdy neotvírají.
+        $texy->htmlPolicy->allowedClasses = $texyConfig['allowedClasses'] ?? false;
+        $texy->htmlPolicy->allowedStyles = $texyConfig['allowedStyles'] ?? false;
     }
 
     /**
-     * Provede celý proces:
-     * WordPress → překlad → Texy.
+     * Provede celý proces: WordPress → překlad → Texy.
      */
-    public function configure(Texy $texy): void
+    public function configure(Texy $texy, string $context = 'post', ?int $userId = null): void
     {
-        $wordpressConfig = $this->getWordPressConfig();
+        $wordpressConfig = $this->getWordPressConfig($userId, $context);
 
         $texyConfig = $this->translate($wordpressConfig);
 
@@ -132,6 +186,9 @@ final class WpToTexyConfigTranslator
 
     /**
      * Přeloží seznam povolených HTML značek a atributů.
+     *
+     * @param array<array-key, mixed> $allowedHtml
+     * @return array<string, bool|list<string>>
      */
     private function translateAllowedTags(array $allowedHtml): array
     {
@@ -141,9 +198,7 @@ final class WpToTexyConfigTranslator
         $globalAttributes = [];
 
         if (isset($allowedHtml['*'])) {
-            $globalAttributes = $this->translateAttributes(
-                $allowedHtml['*']
-            );
+            $globalAttributes = $this->translateAttributes($allowedHtml['*']);
         }
 
         if ($globalAttributes === true) {
@@ -156,7 +211,7 @@ final class WpToTexyConfigTranslator
             if (
                 !is_string($tag)
                 || $tag === '*'
-                || !preg_match('/^[a-z][a-z0-9:-]*$/D', $tag)
+                || preg_match('/^[a-z][a-z0-9:-]*$/D', $tag) !== 1
             ) {
                 continue;
             }
@@ -169,7 +224,7 @@ final class WpToTexyConfigTranslator
             }
 
             $translated[$tag] = array_values(
-                array_unique($tagAttributes)
+                array_unique($tagAttributes),
             );
         }
 
@@ -183,9 +238,9 @@ final class WpToTexyConfigTranslator
      * povolené hodnoty. Ty Texy allowedTags neumí vyjádřit,
      * proto takové atributy nepovolujeme.
      *
-     * @return array<int, string>|bool
+     * @return true|list<string>
      */
-    private function translateAttributes(mixed $attributes): array|bool
+    private function translateAttributes(mixed $attributes): array|true
     {
         if ($attributes === true) {
             return true;
@@ -200,7 +255,7 @@ final class WpToTexyConfigTranslator
         foreach ($attributes as $attribute => $allowed) {
             if (
                 is_string($attribute)
-                && preg_match('/^[a-z][a-z0-9:_-]*$/D', $attribute)
+                && preg_match('/^[a-z][a-z0-9:_-]*$/D', $attribute) === 1
                 && $allowed === true
             ) {
                 $translated[] = $attribute;

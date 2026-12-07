@@ -1,0 +1,18 @@
+includes:
+    - vendor/phpstan/phpstan-strict-rules/rules.neon
+    - vendor/phpstan/phpstan-deprecation-rules/rules.neon
+
+parameters:
+    level: 8
+    # Kód validuje vstupy i tam, kde to PHPDoc už tvrdí; kontroly nejsou zbytečné.
+    treatPhpDocTypesAsCertain: false
+    paths:
+        - src
+        - phpstan-stubs
+    bootstrapFiles:
+        - phpstan-bootstrap.php
+    tmpDir: .phpstan/cache
+    ignoreErrors:
+        # Prázdná těla náhrad WordPress API nemají jak ukázat vedlejší efekt.
+        - identifier: impureFunction.pure
+          path: phpstan-stubs/wordpress.php

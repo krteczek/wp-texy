@@ -1,0 +1,126 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WpTexy;
+
+use InvalidArgumentException;
+use RuntimeException;
+use Texy\Texy;
+
+/**
+ * Vykreslí Texy zdroj podle zvolené politiky.
+ *
+ * Renderer je záměrně hloupý: nic nečte z WordPressu, dostane text,
+ * politiku a locale. Díky tomu jde testovat bez WP a výstup je vždy
+ * deterministický — stejný obsah, stejná politika, stejné HTML.
+ *
+ * Kromě plného HTML umí i textovou podobu (`renderText`) a bezpečný
+ * textový výpis (`excerpt`) pro archivy, kde se surová Texy syntaxe
+ * nesmí objevit.
+ */
+final class Renderer
+{
+    /** Pojistka proti patologickému vstupu (1 MiB). */
+    public const MAX_SOURCE_LENGTH = 1048576;
+
+    public const DEFAULT_LOCALE = 'cs';
+
+    /** Výchozí délka textového výpisu ve slovech. */
+    public const EXCERPT_WORDS = 55;
+
+    /** Titulní nadpis stránky má H1; obsah začíná až H2. */
+    public const HEADING_TOP = 2;
+
+    public function render(string $source, Policy $policy, string $locale = self::DEFAULT_LOCALE): string
+    {
+        return $this->createTexy($source, $policy, $locale)->toHtml($source);
+    }
+
+    /**
+     * Textová podoba bez HTML značek — pro výpisy a náhledy.
+     */
+    public function renderText(string $source, Policy $policy, string $locale = self::DEFAULT_LOCALE): string
+    {
+        return $this->createTexy($source, $policy, $locale)->toText($source);
+    }
+
+    /**
+     * Bezpečný textový výpis: plain text z Texy, zkrácený a escapovaný.
+     */
+    public function excerpt(
+        string $source,
+        Policy $policy,
+        string $locale = self::DEFAULT_LOCALE,
+        int $words = self::EXCERPT_WORDS,
+    ): string {
+        $text = $this->renderText($source, $policy, $locale);
+        $collapsed = preg_replace('/\s+/u', ' ', $text);
+        $text = self::limitWords(trim($collapsed ?? $text), $words);
+
+        return '<p class="wp-texy-excerpt">' . self::escape($text) . '</p>';
+    }
+
+    /**
+     * Bezpečný náhradní výstup: zdroj se zobrazí jako text, nikdy jako HTML.
+     */
+    public static function fallback(string $source): string
+    {
+        return '<pre class="wp-texy-fallback">' . self::escape($source) . '</pre>';
+    }
+
+    private function createTexy(string $source, Policy $policy, string $locale): Texy
+    {
+        if (strlen($source) > self::MAX_SOURCE_LENGTH) {
+            throw new RuntimeException(sprintf(
+                'Texy zdroj je delší než %d bajtů.',
+                self::MAX_SOURCE_LENGTH,
+            ));
+        }
+
+        if (str_contains($source, "\0")) {
+            throw new InvalidArgumentException('Texy zdroj obsahuje NUL bajt.');
+        }
+
+        $texy = new Texy();
+        $texy->config->locale = $this->resolveLocale($texy, $locale);
+        $texy->config->headingTop = self::HEADING_TOP;
+        $policy->applyTo($texy);
+
+        return $texy;
+    }
+
+    /**
+     * WordPress používá locale typu `cs_CZ`, Texy jen krátký kód.
+     */
+    private function resolveLocale(Texy $texy, string $locale): string
+    {
+        $short = strtolower(substr($locale, 0, 2));
+
+        if ($short !== '' && array_key_exists($short, $texy->config->locales)) {
+            return $short;
+        }
+
+        return self::DEFAULT_LOCALE;
+    }
+
+    private static function limitWords(string $text, int $words): string
+    {
+        if ($words < 1) {
+            return '';
+        }
+
+        $parts = preg_split('/\s+/u', $text, -1, PREG_SPLIT_NO_EMPTY);
+
+        if (!is_array($parts) || count($parts) <= $words) {
+            return $text;
+        }
+
+        return implode(' ', array_slice($parts, 0, $words)) . '…';
+    }
+
+    private static function escape(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+}

@@ -1,0 +1,165 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WpTexy\Tests;
+
+use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Texy\InvalidInputException;
+use WpTexy\Profiles;
+use WpTexy\Renderer;
+
+final class RendererTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        \WpTexyStubs::reset();
+        \WpTexyStubs::$caps = [
+            1 => ['unfiltered_html', 'edit_posts'],
+            2 => ['edit_posts'],
+        ];
+        \WpTexyStubs::$kses = [
+            'post' => ['p' => true, 'b' => true],
+        ];
+    }
+
+    #[Test]
+    public function rendersBasicSyntax(): void
+    {
+        $html = (new Renderer())->render('**tučné**', Profiles::forUser(0));
+
+        self::assertStringContainsString('<strong>tučné</strong>', $html);
+    }
+
+    #[Test]
+    public function respectsPolicyOfTheAuthor(): void
+    {
+        $source = "| A | B\n|---|---\n| 1 | 2";
+        $renderer = new Renderer();
+
+        self::assertStringNotContainsString('<table', $renderer->render($source, Profiles::forUser(0)));
+        self::assertStringContainsString('<table', $renderer->render($source, Profiles::forUser(2)));
+    }
+
+    #[Test]
+    public function usesQuotesOfTheRequestedLocale(): void
+    {
+        $renderer = new Renderer();
+
+        $czech = $renderer->render('"ahoj"', Profiles::forUser(0), 'cs_CZ');
+        $english = $renderer->render('"ahoj"', Profiles::forUser(0), 'en_US');
+
+        self::assertStringContainsString('„', $czech);
+        self::assertStringContainsString('“', $english);
+    }
+
+    #[Test]
+    public function rejectsTooLongSource(): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        (new Renderer())->render(
+            str_repeat('a', Renderer::MAX_SOURCE_LENGTH + 1),
+            Profiles::forUser(0),
+        );
+    }
+
+    #[Test]
+    public function rejectsInvalidUtf8(): void
+    {
+        $this->expectException(InvalidInputException::class);
+
+        (new Renderer())->render("\xFF", Profiles::forUser(0));
+    }
+
+    #[Test]
+    public function rejectsNulByte(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        (new Renderer())->render("text\0text", Profiles::forUser(0));
+    }
+
+    #[Test]
+    public function fallbackShowsSourceAsText(): void
+    {
+        $html = Renderer::fallback('<script>alert(1)</script>');
+
+        self::assertStringContainsString('&lt;script&gt;', $html);
+        self::assertStringNotContainsString('<script>', $html);
+    }
+
+    #[Test]
+    public function renderFunctionReturnsHtml(): void
+    {
+        $html = \wp_texy_render('**tučné**', ['author_id' => 0]);
+
+        self::assertStringContainsString('<strong>', $html);
+    }
+
+    #[Test]
+    public function renderFunctionFallsBackInsteadOfThrowing(): void
+    {
+        $html = \wp_texy_render("\xFF", ['author_id' => 0]);
+
+        self::assertStringContainsString('wp-texy-fallback', $html);
+    }
+
+    #[Test]
+    public function headingsStartBelowPageTitle(): void
+    {
+        $html = (new Renderer())->render('### Nadpis', Profiles::forUser(2));
+
+        self::assertStringContainsString('<h2>', $html);
+        self::assertStringNotContainsString('<h1>', $html);
+    }
+
+    #[Test]
+    public function renderTextHasNoMarkup(): void
+    {
+        $text = (new Renderer())->renderText('**tučné** a *kurzíva*', Profiles::forUser(0));
+
+        self::assertStringContainsString('tučné', $text);
+        self::assertStringNotContainsString('<', $text);
+        self::assertStringNotContainsString('**', $text);
+    }
+
+    #[Test]
+    public function excerptHidesTexySyntax(): void
+    {
+        $html = (new Renderer())->excerpt(
+            "**tučný text** a \"odkaz\":https://example.com.",
+            Profiles::forUser(0),
+        );
+
+        self::assertStringStartsWith('<p class="wp-texy-excerpt">', $html);
+        self::assertStringContainsString('tučný text', $html);
+        self::assertStringNotContainsString('**', $html);
+    }
+
+    #[Test]
+    public function excerptIsLimitedToWords(): void
+    {
+        $source = implode(' ', array_fill(0, 80, 'slovo'));
+
+        $html = (new Renderer())->excerpt($source, Profiles::forUser(0), Renderer::DEFAULT_LOCALE, 10);
+
+        self::assertStringEndsWith('…</p>', $html);
+
+        $words = preg_split('/\s+/u', trim(strip_tags($html)), -1, PREG_SPLIT_NO_EMPTY);
+
+        self::assertIsArray($words);
+        self::assertCount(10, $words);
+    }
+
+    #[Test]
+    public function excerptEscapesHtml(): void
+    {
+        $html = (new Renderer())->excerpt('<script>alert(1)</script>', Profiles::forUser(0));
+
+        self::assertStringContainsString('&lt;script&gt;', $html);
+    }
+}
