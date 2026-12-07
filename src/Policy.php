@@ -114,6 +114,70 @@ final class Policy
         ];
     }
 
+    /**
+     * Sestaví politiku z uloženého snapshotu.
+     *
+     * @param array<string, mixed> $data
+     * @throws InvalidArgumentException
+     */
+    public static function fromArray(array $data): self
+    {
+        $id = $data['id'] ?? null;
+
+        if (!is_string($id) || $id === '') {
+            throw new InvalidArgumentException('Politika nemá platné id.');
+        }
+
+        $syntax = $data['allowedSyntax'] ?? null;
+
+        if (!is_array($syntax)) {
+            throw new InvalidArgumentException('Politika nemá platnou mapu syntaxí.');
+        }
+
+        $allowedSyntax = [];
+
+        foreach ($syntax as $name => $enabled) {
+            if (!is_string($name) || !is_bool($enabled)) {
+                throw new InvalidArgumentException('Mapa syntaxí musí být syntaxe => bool.');
+            }
+
+            $allowedSyntax[$name] = $enabled;
+        }
+
+        $allowedTags = $data['allowedTags'] ?? null;
+
+        if (!is_bool($allowedTags) && !is_array($allowedTags)) {
+            throw new InvalidArgumentException('Politika nemá platná allowedTags.');
+        }
+
+        return new self(
+            $id,
+            $allowedSyntax,
+            $allowedTags,
+            self::tagsValue($data['allowedClasses'] ?? false),
+            self::tagsValue($data['allowedStyles'] ?? false),
+            is_string($data['linkSchemes'] ?? null) ? $data['linkSchemes'] : self::LINK_SCHEMES,
+            is_string($data['imageSchemes'] ?? null) ? $data['imageSchemes'] : self::IMAGE_SCHEMES,
+            is_int($data['version'] ?? null) ? $data['version'] : self::VERSION,
+        );
+    }
+
+    /**
+     * @return bool|list<string>
+     */
+    private static function tagsValue(mixed $value): bool|array
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (!is_array($value)) {
+            return false;
+        }
+
+        return array_values(array_filter($value, 'is_string'));
+    }
+
     private static function normalized(mixed $value): mixed
     {
         if (!is_array($value)) {

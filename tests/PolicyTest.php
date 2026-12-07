@@ -91,4 +91,39 @@ final class PolicyTest extends TestCase
 
         self::assertNotSame($first->fingerprint(), $second->fingerprint());
     }
+
+    #[Test]
+    public function fromArrayRestoresEquivalentPolicy(): void
+    {
+        $policy = new Policy(
+            'author',
+            ['phrase/strong' => true, 'table' => false],
+            ['p' => true, 'strong' => ['class']],
+        );
+
+        $restored = Policy::fromArray($policy->toArray());
+
+        self::assertSame($policy->fingerprint(), $restored->fingerprint());
+        self::assertSame($policy->id, $restored->id);
+    }
+
+    #[Test]
+    public function fromArrayRejectsSnapshotWithoutId(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        Policy::fromArray(['allowedSyntax' => ['phrase/strong' => true], 'allowedTags' => false]);
+    }
+
+    #[Test]
+    public function fromArrayRejectsBrokenSyntaxMap(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        Policy::fromArray([
+            'id' => 'author',
+            'allowedSyntax' => ['phrase/strong' => 'ano'],
+            'allowedTags' => false,
+        ]);
+    }
 }

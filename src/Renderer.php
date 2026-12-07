@@ -12,8 +12,8 @@ use Texy\Texy;
  * Vykreslí Texy zdroj podle zvolené politiky.
  *
  * Renderer je záměrně hloupý: nic nečte z WordPressu, dostane text,
- * politiku a locale. Díky tomu jde testovat bez WP a výstup je vždy
- * deterministický — stejný obsah, stejná politika, stejné HTML.
+ * politiku, locale a konfiguraci. Díky tomu jde testovat bez WP
+ * a výstup je vždy deterministický.
  *
  * Kromě plného HTML umí i textovou podobu (`renderText`) a bezpečný
  * textový výpis (`excerpt`) pro archivy, kde se surová Texy syntaxe
@@ -29,20 +29,25 @@ final class Renderer
     /** Výchozí délka textového výpisu ve slovech. */
     public const EXCERPT_WORDS = 55;
 
-    /** Titulní nadpis stránky má H1; obsah začíná až H2. */
-    public const HEADING_TOP = 2;
-
-    public function render(string $source, Policy $policy, string $locale = self::DEFAULT_LOCALE): string
-    {
-        return $this->createTexy($source, $policy, $locale)->toHtml($source);
+    public function render(
+        string $source,
+        Policy $policy,
+        string $locale = self::DEFAULT_LOCALE,
+        ?RenderConfig $config = null,
+    ): string {
+        return $this->createTexy($source, $policy, $locale, $config)->toHtml($source);
     }
 
     /**
      * Textová podoba bez HTML značek — pro výpisy a náhledy.
      */
-    public function renderText(string $source, Policy $policy, string $locale = self::DEFAULT_LOCALE): string
-    {
-        return $this->createTexy($source, $policy, $locale)->toText($source);
+    public function renderText(
+        string $source,
+        Policy $policy,
+        string $locale = self::DEFAULT_LOCALE,
+        ?RenderConfig $config = null,
+    ): string {
+        return $this->createTexy($source, $policy, $locale, $config)->toText($source);
     }
 
     /**
@@ -53,8 +58,9 @@ final class Renderer
         Policy $policy,
         string $locale = self::DEFAULT_LOCALE,
         int $words = self::EXCERPT_WORDS,
+        ?RenderConfig $config = null,
     ): string {
-        $text = $this->renderText($source, $policy, $locale);
+        $text = $this->renderText($source, $policy, $locale, $config);
         $collapsed = preg_replace('/\s+/u', ' ', $text);
         $text = self::limitWords(trim($collapsed ?? $text), $words);
 
@@ -69,8 +75,12 @@ final class Renderer
         return '<pre class="wp-texy-fallback">' . self::escape($source) . '</pre>';
     }
 
-    private function createTexy(string $source, Policy $policy, string $locale): Texy
-    {
+    private function createTexy(
+        string $source,
+        Policy $policy,
+        string $locale,
+        ?RenderConfig $config,
+    ): Texy {
         if (strlen($source) > self::MAX_SOURCE_LENGTH) {
             throw new RuntimeException(sprintf(
                 'Texy zdroj je delší než %d bajtů.',
@@ -82,9 +92,13 @@ final class Renderer
             throw new InvalidArgumentException('Texy zdroj obsahuje NUL bajt.');
         }
 
+        $config ??= new RenderConfig();
+
         $texy = new Texy();
         $texy->config->locale = $this->resolveLocale($texy, $locale);
-        $texy->config->headingTop = self::HEADING_TOP;
+        $texy->config->headingTop = $config->headingTop;
+        $texy->config->typography = $config->typography;
+        $texy->config->hyphenation = $config->hyphenation;
         $policy->applyTo($texy);
 
         return $texy;

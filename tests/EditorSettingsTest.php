@@ -1,0 +1,103 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WpTexy\Tests;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use WpTexy\Plugin;
+
+final class EditorSettingsTest extends TestCase
+{
+    private Plugin $plugin;
+
+    protected function setUp(): void
+    {
+        \WpTexyStubs::reset();
+        $this->plugin = Plugin::instance();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function defaults(): array
+    {
+        return [
+            'tinymce' => true,
+            'quicktags' => true,
+            'media_buttons' => true,
+        ];
+    }
+
+    #[Test]
+    public function contentEditorOnTexyTypeIsPlainTextarea(): void
+    {
+        \WpTexyStubs::$screen = (object) ['post_type' => 'post'];
+
+        $settings = $this->plugin->texyEditorSettings($this->defaults(), 'content');
+
+        self::assertFalse($settings['tinymce']);
+        self::assertFalse($settings['quicktags']);
+        self::assertFalse($settings['media_buttons']);
+    }
+
+    #[Test]
+    public function contentEditorOnOtherTypeKeepsClassicEditor(): void
+    {
+        \WpTexyStubs::$screen = (object) ['post_type' => 'page'];
+
+        $settings = $this->plugin->texyEditorSettings($this->defaults(), 'content');
+
+        self::assertSame($this->defaults(), $settings);
+    }
+
+    #[Test]
+    public function otherEditorsKeepTheirSettings(): void
+    {
+        \WpTexyStubs::$screen = (object) ['post_type' => 'post'];
+
+        $settings = $this->plugin->texyEditorSettings($this->defaults(), 'excerpt');
+
+        self::assertSame($this->defaults(), $settings);
+    }
+
+    #[Test]
+    public function withoutScreenNothingChanges(): void
+    {
+        $settings = $this->plugin->texyEditorSettings($this->defaults(), 'content');
+
+        self::assertSame($this->defaults(), $settings);
+    }
+
+    #[Test]
+    public function richEditIsDisabledOnTexyScreen(): void
+    {
+        \WpTexyStubs::$screen = (object) ['post_type' => 'post'];
+
+        self::assertFalse($this->plugin->disableRichEdit(true));
+    }
+
+    #[Test]
+    public function richEditIsKeptElsewhere(): void
+    {
+        \WpTexyStubs::$screen = (object) ['post_type' => 'page'];
+
+        self::assertTrue($this->plugin->disableRichEdit(true));
+    }
+
+    #[Test]
+    public function settingsCanChangeTexyTypes(): void
+    {
+        \WpTexyStubs::$screen = (object) ['post_type' => 'page'];
+
+        $plugin = $this->plugin;
+        $plugin->settings()->update(['post_types' => ['post', 'page']]);
+
+        $settings = $plugin->texyEditorSettings($this->defaults(), 'content');
+
+        self::assertFalse($settings['quicktags']);
+
+        $plugin->settings()->reset();
+    }
+}

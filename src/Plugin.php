@@ -4,30 +4,45 @@ declare(strict_types=1);
 
 namespace WpTexy;
 
+use Throwable;
+use WpTexy\Admin\SettingsPage;
+
 defined('ABSPATH') || exit;
 
 /**
  * Vstupní bod pluginu WP Texy!.
  *
- * Drží WordPress integraci: filtry obsahu, příznak Texy, vypnutí editorů
- * a metabox. Bezpečnostní rozhodnutí dělá politika (Policy) a renderer.
+ * Drží WordPress integraci: filtry obsahu, příznak Texy, vypnutí editorů,
+ * metabox, uložení politiky a cache.
  *
  * Pravidla:
  * - plné vykreslení jen na detailu příspěvku; archivy dostanou textový výpis
  *   bez surové Texy syntaxe (plné vykreslení archivů přijde s cache),
  * - KSES se obchází jen pro požadavek, který ukládá označený Texy zdroj,
- * - politika se odvozuje od autora obsahu, nikdy od návštěvníka.
+ * - politika se ukládá k příspěvku jako snapshot a render ji jen čte.
  */
 final class Plugin
 {
     public const POST_TYPES_FILTER = 'wp_texy_post_types';
 
-    /** Výchozí Texy post typy: jen články. */
-    public const DEFAULT_POST_TYPES = ['post'];
+    public const VERSION_OPTION = 'wp_texy_version';
 
     private static bool $booted = false;
 
     private static ?self $instance = null;
+
+    private Settings $settings;
+
+    private Cache $cache;
+
+    private Renderer $renderer;
+
+    private function __construct()
+    {
+        $this->settings = new Settings();
+        $this->cache = new Cache();
+        $this->renderer = new Renderer();
+    }
 
     public static function boot(): void
     {
@@ -40,18 +55,45 @@ final class Plugin
         self::$instance->registerHooks();
     }
 
+    /**
+     * Instance pluginu (pro CLI a navazující pluginy).
+     */
+    public static function instance(): self
+    {
+        if (self::$instance === null) {
+            self::boot();
+        }
+
+        assert(self::$instance instanceof self);
+
+        return self::$instance;
+    }
+
     private function registerHooks(): void
     {
         add_action('init', [$this, 'loadTextdomain']);
-        add_action('plugins_loaded', [$this, 'announce']);
+        add_action('init', [$this, 'maybeUpgrade'], 1);
         add_action('init', [$this, 'maybeDisableKses'], 99);
+        add_action('plugins_loaded', [$this, 'announce']);
         add_action('wp', [$this, 'disableTypographyFilters'], 1);
         add_filter('the_content', [$this, 'filterContent'], 9);
         add_filter('the_excerpt', [$this, 'filterExcerpt'], 9);
         add_filter('use_block_editor_for_post_type', [$this, 'disableBlockEditor'], 10, 2);
         add_filter('user_can_richedit', [$this, 'disableRichEdit']);
+        add_filter('wp_editor_settings', [$this, 'texyEditorSettings'], 10, 2);
+        add_action('current_screen', [$this, 'disableMediaButtons']);
         add_action('add_meta_boxes', [$this, 'addMetaBox']);
         add_action('save_post', [$this, 'saveMetaBox'], 10, 3);
+        add_action('save_post', [$this, 'ensurePolicy'], 20);
+        add_filter('rest_pre_dispatch', [$this, 'restDisableTypography'], 10, 3);
+
+        if (is_admin()) {
+            (new SettingsPage($this->settings, $this->cache))->register();
+        }
+
+        if (defined('WP_CLI') && WP_CLI) {
+            Cli::register($this);
+        }
     }
 
     public function loadTextdomain(): void
@@ -63,30 +105,40 @@ final class Plugin
         );
     }
 
-    /**
-     * Oznámí, že je WP Texy! načtena a veřejné API je dostupné.
-     */
     public function announce(): void
     {
         do_action('wp_texy_loaded', WP_TEXY_API_VERSION);
     }
 
     /**
-     * Texy post typy. Filtrem jde rozšířit, ale jen o existující typy.
+     * Po upgradu pluginu zneplatní cache (změna enginu nebo šablony výstupu).
+     */
+    public function maybeUpgrade(): void
+    {
+        if (get_option(self::VERSION_OPTION) === WP_TEXY_VERSION) {
+            return;
+        }
+
+        $this->cache->bumpEpoch();
+        update_option(self::VERSION_OPTION, WP_TEXY_VERSION, false);
+    }
+
+    /**
+     * Texy post typy z nastavení, rozšiřitelné filtrem.
      *
      * @return list<string>
      */
     public function texyPostTypes(): array
     {
-        $types = apply_filters(self::POST_TYPES_FILTER, self::DEFAULT_POST_TYPES);
+        $types = apply_filters(self::POST_TYPES_FILTER, $this->settings->postTypes());
 
         if (!is_array($types)) {
-            return self::DEFAULT_POST_TYPES;
+            return $this->settings->postTypes();
         }
 
-        $types = array_values(array_filter($types, 'is_string'));
+        $filtered = array_values(array_filter($types, 'is_string'));
 
-        return $types === [] ? self::DEFAULT_POST_TYPES : $types;
+        return $filtered === [] ? $this->settings->postTypes() : $filtered;
     }
 
     /**
@@ -101,13 +153,31 @@ final class Plugin
         }
 
         $source = $post->post_content;
-        $context = ['author_id' => (int) $post->post_author];
+        $locale = $this->locale();
+        $config = $this->settings->renderConfig();
+        $policy = $this->policyForPost($post);
 
         if ($this->isArchiveView()) {
-            return (new Renderer())->excerpt($source, wp_texy_policy($context), $this->locale());
+            return $this->renderer->excerpt(
+                $source,
+                $policy,
+                $locale,
+                (int) $this->settings->get('excerpt_words'),
+                $config,
+            );
         }
 
-        return wp_texy_render($source, $context);
+        $fingerprint = $this->cache->fingerprint($source, $policy, $locale, $config);
+        $cached = $this->cache->get($post->ID, $fingerprint);
+
+        if ($cached !== null) {
+            return $cached;
+        }
+
+        $html = $this->renderSafely($source, $policy, $locale, $config);
+        $this->cache->put($post->ID, $fingerprint, $html);
+
+        return $html;
     }
 
     /**
@@ -127,9 +197,13 @@ final class Plugin
             return $excerpt;
         }
 
-        $context = ['author_id' => (int) $post->post_author];
-
-        return (new Renderer())->excerpt($source, wp_texy_policy($context), $this->locale());
+        return $this->renderer->excerpt(
+            $source,
+            $this->policyForPost($post),
+            $this->locale(),
+            (int) $this->settings->get('excerpt_words'),
+            $this->settings->renderConfig(),
+        );
     }
 
     /**
@@ -145,19 +219,36 @@ final class Plugin
      */
     public function disableRichEdit(bool $canRichEdit): bool
     {
-        if (!function_exists('get_current_screen')) {
-            return $canRichEdit;
+        return $this->isTexyEditorScreen() ? false : $canRichEdit;
+    }
+
+    /**
+     * Vypne i QuickTags a tlačítko médií — obojí vkládá do zdroje HTML.
+     *
+     * @param array<string, mixed> $settings
+     * @return array<string, mixed>
+     */
+    public function texyEditorSettings(array $settings, string $editorId): array
+    {
+        if ($editorId !== 'content' || !$this->isTexyEditorScreen()) {
+            return $settings;
         }
 
-        $screen = get_current_screen();
+        $settings['tinymce'] = false;
+        $settings['quicktags'] = false;
+        $settings['media_buttons'] = false;
 
-        if ($screen === null) {
-            return $canRichEdit;
+        return $settings;
+    }
+
+    /**
+     * Tlačítko „Přidat médium“ vkládá HTML; v Texy editoru nemá co dělat.
+     */
+    public function disableMediaButtons(): void
+    {
+        if ($this->isTexyEditorScreen()) {
+            remove_all_actions('media_buttons');
         }
-
-        return in_array($screen->post_type, $this->texyPostTypes(), true)
-            ? false
-            : $canRichEdit;
     }
 
     /**
@@ -183,6 +274,36 @@ final class Plugin
         remove_filter('the_content', 'wptexturize', 10);
 
         add_action('shutdown', [$this, 'restoreTypographyFilters']);
+    }
+
+    /**
+     * REST `content.rendered` neprochází akcí `wp`, takže filtry odpojit tady.
+     * Týká se jen požadavku na jediný Texy příspěvek; seznamy zůstávají beze změny.
+     */
+    public function restDisableTypography(mixed $result, mixed $server, mixed $request): mixed
+    {
+        if (!$request instanceof \WP_REST_Request) {
+            return $result;
+        }
+
+        $route = $request->get_route();
+
+        if (preg_match('~^/wp/v2/[a-z0-9_-]+/(\d+)$~', $route, $matches) !== 1) {
+            return $result;
+        }
+
+        $post = get_post((int) $matches[1]);
+
+        if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
+            return $result;
+        }
+
+        remove_filter('the_content', 'wpautop', 10);
+        remove_filter('the_content', 'wptexturize', 10);
+
+        add_action('shutdown', [$this, 'restoreTypographyFilters']);
+
+        return $result;
     }
 
     /**
@@ -270,11 +391,97 @@ final class Plugin
         $isTexy = isset($_POST['_wp_texy']) && $_POST['_wp_texy'] === '1';
 
         PostMeta::set($postId, $isTexy);
+
+        if (!$isTexy) {
+            PolicyStore::delete($postId);
+            $this->cache->forget($postId);
+        }
     }
 
     /**
-     * Je požadavek uložení Texy zdroje? Rozhoduje nonce a pole z metaboxu.
+     * Po uložení vyhodnotí politiku podle autora, uloží snapshot a zahřeje cache.
      */
+    public function ensurePolicy(int $postId): void
+    {
+        if (!PostMeta::isTexy($postId)) {
+            return;
+        }
+
+        $post = get_post($postId);
+
+        if (!$post instanceof \WP_Post) {
+            return;
+        }
+
+        $policy = wp_texy_policy(['author_id' => (int) $post->post_author]);
+        $stored = PolicyStore::forPost($postId);
+
+        if ($stored !== null && $stored->fingerprint() === $policy->fingerprint()) {
+            return;
+        }
+
+        PolicyStore::store($postId, $policy);
+
+        $locale = $this->locale();
+        $config = $this->settings->renderConfig();
+        $source = $post->post_content;
+        $html = $this->renderSafely($source, $policy, $locale, $config);
+
+        $this->cache->put(
+            $postId,
+            $this->cache->fingerprint($source, $policy, $locale, $config),
+            $html,
+        );
+    }
+
+    /**
+     * Přebuduje cache všech Texy příspěvků. Vrací počet.
+     */
+    public function rebuildCache(): int
+    {
+        $count = 0;
+
+        foreach ($this->cache->texyPostIds() as $postId) {
+            $this->ensurePolicy($postId);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    public function settings(): Settings
+    {
+        return $this->settings;
+    }
+
+    public function cache(): Cache
+    {
+        return $this->cache;
+    }
+
+    private function policyForPost(\WP_Post $post): Policy
+    {
+        return PolicyStore::forPost($post->ID)
+            ?? wp_texy_policy(['author_id' => (int) $post->post_author]);
+    }
+
+    private function renderSafely(string $source, Policy $policy, string $locale, RenderConfig $config): string
+    {
+        try {
+            return $this->renderer->render($source, $policy, $locale, $config);
+        } catch (Throwable $error) {
+            if (defined('WP_DEBUG') && WP_DEBUG) {
+                error_log(sprintf(
+                    'WP Texy!: render selhal (%s): %s',
+                    $error::class,
+                    $error->getMessage(),
+                ));
+            }
+
+            return Renderer::fallback($source);
+        }
+    }
+
     private function requestMarksTexy(): bool
     {
         if (!isset($_POST['_wp_texy']) || $_POST['_wp_texy'] !== '1') {
@@ -291,6 +498,24 @@ final class Plugin
     private function isArchiveView(): bool
     {
         return (is_archive() || is_home() || is_search()) && !is_feed();
+    }
+
+    /**
+     * Jsme na obrazovce editoru Texy post typu?
+     */
+    private function isTexyEditorScreen(): bool
+    {
+        if (!function_exists('get_current_screen')) {
+            return false;
+        }
+
+        $screen = get_current_screen();
+
+        if ($screen === null) {
+            return false;
+        }
+
+        return in_array($screen->post_type, $this->texyPostTypes(), true);
     }
 
     private function locale(): string

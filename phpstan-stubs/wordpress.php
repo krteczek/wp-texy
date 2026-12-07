@@ -82,6 +82,14 @@ function add_filter(string $hook_name, array|callable|string $callback, int $pri
 }
 
 /**
+ * @phpstan-impure
+ */
+function remove_all_actions(string $hook_name, int|false $priority = false): true
+{
+    return true;
+}
+
+/**
  * @param array<array-key, mixed>|callable|string $callback
  * @phpstan-impure
  */
@@ -128,7 +136,7 @@ function checked(mixed $checked, mixed $current = true, bool $display = true): s
     return '';
 }
 
-function get_post(): mixed
+function get_post(mixed $post = null, string $output = 'OBJECT', string $filter = 'raw'): mixed
 {
     return null;
 }
@@ -195,6 +203,147 @@ function wp_is_post_autosave(int $post_id): mixed
 function wp_is_post_revision(int $post_id): mixed
 {
     return false;
+}
+
+function get_option(string $option, mixed $default = false): mixed
+{
+    return $default;
+}
+
+/**
+ * @phpstan-impure
+ */
+function update_option(string $option, mixed $value, mixed $autoload = null): bool
+{
+    return true;
+}
+
+/**
+ * @phpstan-impure
+ */
+function delete_option(string $option): bool
+{
+    return true;
+}
+
+/**
+ * @phpstan-impure
+ */
+function delete_post_meta(int $post_id, string $meta_key, mixed $meta_value = ''): bool
+{
+    return true;
+}
+
+/**
+ * @param array<string, mixed> $args
+ * @return array<mixed>
+ */
+function get_posts(array $args = []): array
+{
+    return [];
+}
+
+function wp_json_encode(mixed $value, int $flags = 0, int $depth = 512): string|false
+{
+    return $depth > 0 ? '' : false;
+}
+
+function wp_unslash(mixed $value): mixed
+{
+    return $value;
+}
+
+function is_admin(): bool
+{
+    return false;
+}
+
+function admin_url(string $path = '', string $scheme = 'admin'): string
+{
+    return '';
+}
+
+/**
+ * @phpstan-impure
+ */
+function wp_safe_redirect(string $location, int $status = 302, string $x_redirect_by = 'WordPress'): bool
+{
+    return true;
+}
+
+/**
+ * @phpstan-impure
+ */
+function add_options_page(string $page_title, string $menu_title, string $capability, string $menu_slug, ?callable $callback = null): string
+{
+    return '';
+}
+
+/**
+ * @phpstan-impure
+ */
+function check_admin_referer(string|int $action = -1, string $query_arg = '_wpnonce'): mixed
+{
+    return false;
+}
+
+/**
+ * @param array<string, mixed>|string|int $args
+ */
+function wp_die(string $message = '', string $title = '', array|string|int $args = []): void
+{
+}
+
+function esc_url(string $url): string
+{
+    return '';
+}
+
+function esc_textarea(string $text): string
+{
+    return '';
+}
+
+function esc_attr(string $text): string
+{
+    return '';
+}
+
+function sanitize_key(string $key): string
+{
+    return '';
+}
+
+/**
+ * @param array<string, mixed> $args
+ * @return array<mixed>
+ */
+function get_post_types(array $args = [], string $output = 'names'): array
+{
+    return [];
+}
+
+class WP_CLI
+{
+    public static function add_command(string $name, callable $callable): void
+    {
+    }
+
+    public static function success(string $message): void
+    {
+    }
+
+    public static function error(string $message): void
+    {
+    }
+}
+
+class WP_REST_Request
+{
+    public function get_route(): string
+    {
+        return '';
+    }
 }
 
 class WP_Post

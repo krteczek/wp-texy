@@ -352,5 +352,47 @@ po testu uklizeno):
 - Archivní excerpt obsahuje i text z bloku kódu; případné filtrování je věc M4.
 - Feedy (`the_content_feed`) a komentáře jsou M4.
 
+### M3 — hotovo
+
+- `src/PolicyStore.php` — u příspěvku je uložený **celý snapshot politiky**
+  (`_wp_texy_policy`, JSON). Změna definice v kódu tak nemění vykreslení
+  staršího obsahu; migrace je vědomé rozhodnutí, ne důsledek upgradu.
+- `src/Cache.php` — `_wp_texy_html` + `_wp_texy_html_fingerprint`; otisk obsahuje
+  zdroj, politiku, locale, konfiguraci renderu, verzi Texy, verzi pluginu a epochu.
+  Při neshodě se HTML nikdy nepoužije. `flushAll()` maže cache všem Texy příspěvkům.
+- `src/Settings.php` — výchozí hodnoty v kódu, DB drží jen odchylky; sanitizace,
+  export/import JSON, reset. Ukládá se `post_types`, `heading_top`, `typography`,
+  `hyphenation`, `excerpt_words`.
+- `src/RenderConfig.php` — konfigurace renderu (nadpisy, typografie, dělení slov).
+- `src/Admin/SettingsPage.php` — stránka v `options-general.php`, capability
+  `manage_options`, nonce, obnovení výchozích hodnot, přebudování cache,
+  import/export JSON.
+- `src/Cli.php` — `wp texy cache flush` a `wp texy cache rebuild`.
+- `Plugin` — po uložení uloží politiku podle autora a **zahřeje cache**; při
+  změně autora se politika přehodnotí; upgrade pluginu zvedne epochu.
+- REST: u požadavku na jediný Texy příspěvek se odpojí `wpautop`/`wptexturize`
+  (`rest_pre_dispatch`), protože akce `wp` v REST neproběhne.
+
+**Ověřeno na reálném WordPressu (E2E, vše OK):**
+
+- po uložení je uložená politika i vyhraněné HTML,
+- detail odpovídá cache (otisk sedí),
+- ruční podstrčení guest politiky do metadat skutečně zakáže tabulku
+  (rozhoduje snapshot, ne aktuální kód),
+- `ensurePolicy` vrátí správný snapshot,
+- změna `heading_top` v nastavení se projeví až po zneplatnění cache,
+- změna autora přehodnotí politiku na `author` s whitelistem tagů,
+- `flushAll()` a `rebuildCache()` fungují.
+
+Testy: **71 testů / 149 tvrzení**, PHPStan level 8 bez chyb.
+
+### M3 — poznámky
+
+- Administrační stránka je pokrytá jen staticky (PHPStan) — klikací test v prohlížeči zbývá.
+- REST seznamy (`/wp/v2/posts`) nechávají `wpautop` zapnutý i pro Texy příspěvky;
+  u seznamů jde o kosmetiku (whitespace), u detailu je vyřešeno.
+- Politika se přehodnocuje při každém uložení; pokud autor ztratí práva, obsah
+  se při dalším uložení zpřísní. Bez uložení zůstává snapshot beze změny.
+
 
 
