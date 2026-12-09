@@ -24,6 +24,16 @@ use Texy\Texy;
 final class WpToTexyConfigTranslator
 {
     /**
+     * Formulářové prvky, které v Texy obsahu nemají co dělat.
+     * KSES je povolí (jsou součástí `wp_kses_allowed_html('post')`),
+     * ale v Texy zdroji jsou téměř vždy chyba.
+     */
+    private const FORBIDDEN_TAGS = [
+        'form', 'input', 'textarea', 'button', 'select', 'option',
+        'optgroup', 'fieldset', 'legend', 'label', 'datalist', 'output',
+    ];
+
+    /**
      * Získá oprávnění autora a seznam povolených HTML značek
      * pro daný KSES kontext.
      *
@@ -211,6 +221,7 @@ final class WpToTexyConfigTranslator
             if (
                 !is_string($tag)
                 || $tag === '*'
+                || in_array($tag, self::FORBIDDEN_TAGS, true)   // ← nové
                 || preg_match('/^[a-z][a-z0-9:-]*$/D', $tag) !== 1
             ) {
                 continue;

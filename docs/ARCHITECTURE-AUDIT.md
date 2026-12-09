@@ -395,4 +395,3 @@ Testy: **71 testů / 149 tvrzení**, PHPStan level 8 bez chyb.
   se při dalším uložení zpřísní. Bez uložení zůstává snapshot beze změny.
 
 
-
