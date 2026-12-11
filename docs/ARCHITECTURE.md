@@ -1,10 +1,13 @@
-# WP Texy! – Architektura projektu
+# WP Texy! – Architektura
 
-- **Stav dokumentu:** pracovní architektonická specifikace
+- **Stav dokumentu:** platná architektonická specifikace
 - **Verze pluginu:** 0.0.3
 - **Veřejné API:** 1
 - **Minimální PHP:** 8.4
 - **Engine:** Texy! 4.x
+- **Poslední aktualizace:** 2026-12-11
+
+Tento soubor je jediný zdroj pravdy o architektuře WP Texy!. Nahrazuje dřívější `ARCHITECTURE-AUDIT.md`; historie změn je v `CHANGELOG.md`.
 
 ---
 
@@ -12,40 +15,26 @@
 
 WP Texy! je WordPress integrace textového konvertoru Texy!.
 
-Jeho úkolem je poskytovat WordPressu bezpečné a jednotné prostředí pro zpracování textu v syntaxi Texy!, včetně řízení oprávnění, bezpečnostních pravidel a veřejného API pro další pluginy.
+Poskytuje WordPressu bezpečné a jednotné prostředí pro zpracování textu v syntaxi Texy!: engine, bezpečnostní profily, pravidla pro HTML a URL a veřejné API pro další pluginy.
 
-WP Texy! není editor. Editorovou funkcionalitu zajišťuje samostatná knihovna Texyla a její WordPress integrace.
+WP Texy! není editor a o žádném konkrétním editoru neví. Editorovou funkcionalitu zajišťují samostatné projekty, které volají veřejné API WP Texy!.
 
-Základním principem je oddělení:
+Základní principy:
 
-- zpracování textu a bezpečnostní politiky;
-- WordPress integrace;
-- uživatelského editoru.
-
-WP Texy! musí být funkční i bez instalované Texyly.
+- zpracování textu a bezpečnostní politika jsou oddělené od WordPress integrace;
+- WordPress integrace je oddělená od uživatelského editoru;
+- WP Texy! musí být funkční bez jakéhokoliv editoru;
+- WP Texy! nesmí mít závislost ani znalost konkrétního editoru.
 
 ## 2. Rozdělení projektů
 
 ### 2.1 Texy!
 
-Samostatný konverzní engine.
-
-Zodpovídá za:
-
-- převod Texy syntaxe do HTML;
-- syntaktická pravidla;
-- bezpečnostní politiku HTML;
-- URL pravidla;
-- konfiguraci a profily;
-- samotné zpracování textu.
-
-Nezná WordPress ani Texylu.
+Samostatný konverzní engine. Zodpovídá za převod Texy syntaxe do HTML, syntaktická pravidla, HTML a URL politiku, konfiguraci a samotné zpracování textu. Nezná WordPress ani žádný editor.
 
 ### 2.2 WP Texy!
 
-WordPress plugin a integrační vrstva.
-
-Zodpovídá za:
+WordPress plugin a integrační vrstva. Zodpovídá za:
 
 - načtení a konfiguraci Texy;
 - převod WordPress oprávnění na bezpečnostní profily;
@@ -53,211 +42,164 @@ Zodpovídá za:
 - integraci s WordPress filtry;
 - správu příznaku Texy u obsahu;
 - veřejné API;
-- REST API pro náhled;
-- správu cache a invalidaci;
-- administraci a nastavení.
+- správu cache a její invalidaci;
+- administraci, nastavení a WP-CLI.
 
-### 2.3 Texyla
+### 2.3 Externí editory
 
-Samostatná editorová knihovna.
+WP Texy! nezná Texylu, WP Texylu ani žádný jiný editor. Poskytuje pouze veřejné API; editor (např. Texyla) je samostatný projekt, který API volá. Toolbar, UI, REST náhled, autentizace a nonce patří jemu.
 
-Zodpovídá za:
+Směr závislosti je vždy **konzument → WP Texy!**, nikdy naopak.
 
-- editorové rozhraní;
-- textarea;
-- toolbar;
-- JavaScript a CSS;
-- editorovou konfiguraci;
-- náhled obsahu;
-- komunikaci se serverem přes definovaný kontrakt.
-
-Texyla neřeší WordPress oprávnění. Bezpečnostní rozhodnutí vždy provádí server.
-
-### 2.4 WP Texyla
-
-Samostatný WordPress plugin, který propojuje Texylu s WP Texy!.
-
-Zodpovídá za:
-
-- integraci editoru do WordPress administrace;
-- napojení na klasický editor;
-- předání konfigurace editoru;
-- komunikaci s REST API WP Texy!.
-
-Závislostní směr:
-
-**WP Texyla → Texyla + WP Texy!**
-
-WP Texy! nesmí být závislé na WP Texyle ani na Texyle.
-
-## 3. Základní architektonické principy
+## 3. Základní principy
 
 1. Jednoduchost před zbytečnou abstrakcí.
-2. Jednoznačné odpovědnosti jednotlivých komponent.
+2. Jednoznačné odpovědnosti komponent.
 3. Žádné skryté bezpečnostní rozhodování na straně klienta.
 4. Oprávnění autora obsahu jsou oddělena od oprávnění návštěvníka.
-5. Starší HTML obsah musí zůstat funkční bez nutnosti migrace databáze.
-6. Texy obsah se uchovává jako zdrojový text, nikoliv jako předem vygenerované HTML.
-7. Bezpečnostní politika musí být jednotná pro náhled i publikovaný obsah.
+5. Starší HTML obsah musí zůstat funkční bez migrace databáze.
+6. Texy obsah se ukládá jako zdrojový text, nikoliv jako předem vygenerované HTML.
+7. Bezpečnostní politika je stejná pro náhled i publikovaný obsah.
 8. Neznámá nebo neplatná konfigurace nesmí vést k povolení dalších možností.
 9. Chyba při zpracování nesmí způsobit zobrazení nebezpečného surového HTML.
-10. Veřejné API musí být verzované a zpětně kompatibilní v rámci své verze.
+10. Veřejné API je verzované a zpětně kompatibilní v rámci své verze.
+11. WP Texy! nesmí znát žádný konkrétní editor; komunikace jde přes veřejné API.
 
 ## 4. Bezpečnostní model
 
-Bezpečnost je rozdělena do několika nezávislých vrstev.
+Bezpečnost je rozdělena do nezávislých vrstev.
 
 ### 4.1 Povolená syntaxe Texy
 
-`allowedSyntax` určuje, které syntaktické konstrukce smí autor používat.
+`allowedSyntax` určuje, které syntaktické konstrukce smí autor používat. Výchozí princip je fail closed: vše je zakázáno, základní sada je dostupná všem a další syntaxe se přidává podle WordPress oprávnění.
 
-Například:
+Mapa syntaxí je konstanta `Profiles::SYNTAX` v `src/Profiles.php`. Profily:
 
-- tučné a kurzíva;
-- odkazy;
-- obrázky;
-- tabulky;
-- nadpisy;
-- bloky kódu;
-- surové HTML.
+- `guest` – základní formátování, odkazy, seznamy, citace; žádné tabulky, obrázky, nadpisy ani surové HTML;
+- `author` – další formátování, odkazy, obrázky, tabulky, nadpisy, bloky kódu a surové HTML (to až podle KSES);
+- `trusted` – všechny syntaxe kromě direktiv (`script`), plné HTML.
 
-Výchozí princip:
-
-- vše je zakázáno;
-- základní sada syntaxe je dostupná všem;
-- další syntaxe se přidává podle WordPress oprávnění;
-- nepřítomná syntaxe zůstává zakázaná.
-
-Mapa syntaxí je dnes konstanta `Profiles::SYNTAX` v `src/Profiles.php`. Filtr `wp_texy_grants` pro její rozšíření je plánován (viz `ARCHITECTURE-AUDIT.md`, D12); do té doby se mění v kódu.
+Filtr `wp_texy_grants` pro rozšíření mapy je plánován; do té doby se mapa mění v kódu.
 
 ### 4.2 HTML politika
 
-`HtmlPolicy` určuje, jaké HTML značky a atributy smí autor vložit přímo do Texy zdroje.
+`HtmlPolicy` určuje, jaké HTML značky a atributy smí autor vložit přímo do Texy zdroje. Je nezávislá na povolené syntaxi: povolení značky `strong` v HTML politice samo o sobě neznamená povolení syntaxe pro tučné písmo a naopak.
 
-Tato politika je nezávislá na povolené syntaxi.
+Pro překlad WordPress pravidel se používá `wp_kses_allowed_html()` a `WpToTexyConfigTranslator`:
 
-Například povolení značky `strong` v HTML politice samo o sobě neznamená, že je povolena syntaxe pro tučné písmo. A naopak.
-
-Pro překlad WordPress pravidel se používá `wp_kses_allowed_html()` a třída `WpToTexyConfigTranslator`.
-
-Třídy a styly musí mít vlastní pravidla. Nesmí zůstat implicitně povolené jen proto, že jsou povoleny některé HTML značky.
+- uživatel s `unfiltered_html` dostane `allowedTags = true`;
+- ostatní dostanou whitelist z KSES pro daný kontext;
+- `allowedClasses` a `allowedStyles` jsou pro netrusted profily vždy `false`;
+- chybějící pravidla se zavírají, nikdy neotvírají;
+- neznámá syntaxe nebo neplatný atribut je chyba, ne tiché ignorování.
 
 ### 4.3 URL politika
 
-`UrlPolicy` kontroluje povolená schémata URL.
+`UrlPolicy` kontroluje povolená schémata URL. Platí pro odkazy a obrázky vytvořené Texy syntaxí i pro URL v surovém HTML.
 
-Platí pro odkazy a obrázky vytvořené Texy syntaxí i pro URL v surovém HTML.
-
-Povolení HTML atributu `href` samo o sobě neznamená povolení libovolného URL schématu.
+- odkazy: `http`, `https`, `mailto`; trusted navíc `ftp`;
+- obrázky: `http`, `https`;
+- relativní URL bez schématu jsou povolené;
+- `javascript:` a další nebezpečná schémata jsou odmítnuta vždy, i pro trusted profil.
 
 ### 4.4 Safe Mode
 
-Safe Mode není samostatná vlastnost knihovny Texy 4.
+Safe Mode není samostatná vlastnost knihovny Texy 4. Ve WP Texy! je to přednastavená politika složená z omezené sady syntaxe, zakázaného nebo omezeného surového HTML, omezených tříd a stylů, restriktivní URL politiky a limitů vstupu. Safe Mode musí být použitelný bez editoru.
 
-Ve WP Texy! je Safe Mode přednastavená bezpečnostní politika složená z:
+## 5. Identita autora a politika
 
-- omezené sady `allowedSyntax`;
-- zakázaného nebo omezeného surového HTML;
-- omezených tříd a stylů;
-- restriktivní `UrlPolicy`;
-- limitů vstupního textu;
-- případných dalších limitů zpracování.
+Bezpečnostní politika se nikdy neodvozuje od návštěvníka, který obsah zobrazuje. Rozhodující je autor obsahu.
 
-Safe Mode musí být možné použít bez editoru.
+Příklad: autor s `edit_posts` vytvoří Texy příspěvek, administrátor si ho zobrazí. Výsledek odpovídá oprávněním autora, nikoliv administrátora.
 
-## 5. Oprávnění a identita autora
+### 5.1 Profily
 
-Bezpečnostní politika se nikdy nesmí odvozovat od návštěvníka, který obsah právě zobrazuje.
+| Profil | Kdo | HTML | URL |
+| --- | --- | --- | --- |
+| `guest` | nepřihlášený, komentáře, popisy termínů | žádné | http/https/mailto |
+| `author` | `edit_posts` bez `unfiltered_html` | whitelist z KSES | http/https/mailto |
+| `trusted` | `unfiltered_html` | vše | http/https/mailto/ftp |
 
-Rozhodující je autor obsahu.
+Profil se odvozuje z capability autora (`Profiles::forUser()`), nikdy z aktuálního uživatele.
 
-Příklad:
+### 5.2 Snapshot politiky
 
-- autor s oprávněním `edit_posts` vytvoří Texy příspěvek;
-- administrátor si příspěvek zobrazí;
-- výsledek musí odpovídat oprávněním autora, nikoliv administrátora.
+U příspěvku je uložen **celý snapshot politiky** v metadatu `_wp_texy_policy` (JSON) včetně verze. Samostatné `_wp_texy_policy_version` není potřeba.
 
-Stejně tak anonymní návštěvník nesmí způsobit změnu bezpečnostní politiky.
+Snapshot se vytvoří při uložení příspěvku podle oprávnění autora. Render čte snapshot, takže upgrade pluginu ani změna definice profilů nemění vykreslení staršího obsahu; migrace je vědomé rozhodnutí.
 
-### 5.1 Ukládání profilu
-
-Implementováno: u příspěvku je uložen **celý snapshot politiky** v metadatu `_wp_texy_policy` (JSON) včetně verze. Samostatné `_wp_texy_policy_version` proto není potřeba.
-
-Při uložení nebo změně autora se politika vyhodnotí podle oprávnění autora a snapshot se uloží. Render čte snapshot, takže upgrade pluginu ani změna definice profilů nemění vykreslení staršího obsahu; migrace je vědomé rozhodnutí.
-
-Změna oprávnění autora bez dalšího uložení obsah nezmění. Je to vědomé pravidlo (žádné tiché zvýšení práv); revalidace na pozadí zůstává otevřený úkol.
+Změna oprávnění autora bez dalšího uložení obsah nezmění. Je to vědomé pravidlo (žádné tiché zvýšení práv); revalidace na pozadí je otevřený úkol.
 
 ## 6. Ukládání a vykreslování obsahu
 
 ### 6.1 Zdrojový text
 
-Texy obsah se ukládá jako původní Texy text.
+Texy obsah se ukládá jako původní Texy text v `post_content`. HTML se generuje až při vykreslování.
 
-HTML se generuje až při vykreslování.
+Příspěvek je označen metadatem `_wp_texy = 1`. Příspěvky bez tohoto příznaku zůstávají zpracovány standardně WordPressem; hromadná migrace starších příspěvků není potřeba.
 
-WordPress příspěvek je označen metadatovým příznakem:
-
-`_wp_texy = 1`
-
-Příspěvky bez tohoto příznaku zůstávají zpracovávány standardním způsobem WordPressu.
-
-Není požadována hromadná migrace starších příspěvků.
+Příznak je jediný zdroj pravdy pro render i pro vypnutí editorů. Ukládá se při každém uložení (i jako `0`), takže „chybí“ znamená starší obsah bez rozhodnutí, ne „není Texy“ s nejasným původem.
 
 ### 6.2 KSES a ukládání
 
-WordPress může při ukládání obsahu použít `wp_filter_post_kses`, který může odstranit části Texy syntaxe.
+WordPress může při ukládání použít `wp_filter_post_kses` na `content_save_pre`, který by ořezal HTML uvnitř Texy zdroje (ukázky kódu).
 
-Pro označený Texy obsah je proto potřeba vyřešit bezpečné uchování zdrojového textu.
+WP Texy! proto pro požadavek, který ukládá Texy zdroj:
 
-Případné omezení KSES musí platit pouze pro Texy obsah a nesmí globálně oslabit ochranu WordPressu.
+- ověří `post_ID` a `current_user_can('edit_post', $postID)`;
+- ověří, že jde o nakonfigurovaný Texy post typ;
+- ověří nonce vázaný na konkrétní příspěvek (`wp_texy_save_{ID}`);
+- teprve potom odstraní `wp_filter_post_kses` z `content_save_pre` a `excerpt_save_pre`.
 
-Ochrana se přesouvá do řízeného zpracování na serveru, nikoliv pryč.
-
-Výsledné HTML musí stále podléhat odpovídající bezpečnostní kontrole.
+KSES se nikdy nevypíná globálně ani pro jiné post typy. Obsah se ukládá beze změny; kontrola se přesouvá do renderu.
 
 ### 6.3 Renderovací pipeline
 
-Cílový tok:
-
-1. WordPress předá obsah ke zpracování.
-2. WP Texy! ověří, zda je obsah označen jako Texy.
-3. Ověří identitu autora a příslušnou bezpečnostní politiku.
-4. Načte odpovídající konfiguraci.
-5. Texy převede zdrojový text do HTML.
-6. Výsledné HTML projde požadovanou bezpečnostní kontrolou.
-7. WordPress zobrazí výsledek.
-
-Při chybě se nesmí zobrazit surový vstup jako HTML.
+1. WordPress předá obsah do `the_content` (priorita 9).
+2. WP Texy! zjistí, zda je příspěvek označen jako Texy.
+3. U heslem chráněného příspěvku vrátí `$content` (formulář), nikdy ne zdroj.
+4. Použije `$content`, který už prošel rozdělením na `<!--more-->` a `<!--nextpage-->`.
+5. Ověří autora a načte snapshot politiky.
+6. Texy převede zdroj do HTML s HTML a URL politikou.
+7. Výsledek se vrátí; při chybě se vrátí escapovaný zdroj (`Renderer::fallback()`), nikdy surové HTML.
 
 ### 6.4 WordPress filtry
 
-První implementovanou oblastí je `the_content`.
+Implementované oblasti:
 
-Další oblasti k posouzení:
+| Oblast | Hook | Profil |
+| --- | --- | --- |
+| obsah | `the_content` | autor příspěvku |
+| výňatek | `the_excerpt` | autor příspěvku |
+| RSS výňatek | `the_excerpt_rss` | autor příspěvku |
+| komentáře | `comment_text` | guest (volitelné) |
+| popisy kategorií a štítků | `term_description` | guest (volitelné) |
+| RSS/Atom obsah | `the_content` ve feedu | autor příspěvku |
 
-- `the_excerpt`;
-- komentáře;
-- popisy kategorií a štítků;
-- RSS a další feedy;
-- REST reprezentace obsahu.
+Komentáře a popisy termínů jsou ve výchozím stavu vypnuté (`comments`, `terms` v nastavení), protože jde o veřejný obsah bez autora.
 
-Každý typ obsahu musí mít správně určenou identitu autora a odpovídající kontext HTML pravidel.
+`the_content` v REST reprezentaci prochází standardně; seznamy REST nechávají `wpautop` zapnutý (kosmetika), detail Texy příspěvku filtruje `rest_pre_dispatch`.
 
 ### 6.5 WordPress automatické formátování
 
-Texy samo zpracovává odstavce a typografii.
+Texy samo zpracovává odstavce a typografii, proto se na Texy obsah nesmí aplikovat `wpautop` a `wptexturize`.
 
-Proto se u Texy obsahu nesmí současně aplikovat WordPress `wpautop` a `wptexturize`.
+Implementace:
 
-Pozastavení filtrů musí být omezené pouze na zpracování Texy obsahu a jejich původní stav musí být vždy obnoven.
+- na požadavku s Texy příspěvkem (nebo na feedu) se filtry odpojí před během `the_content` a na `shutdown` se obnoví;
+- ostatní obsah na stejné stránce dostane `wptexturize` a `wpautop` ručně (`Plugin::applyTypographyIfRemoved()`), aby nepřišel o odstavce;
+- pro REST detail Texy příspěvku se filtry odpojí v `rest_pre_dispatch`.
 
-Implementace: filtry se odpojí pro požadavek, který zobrazuje Texy příspěvek; ostatní obsah na stejné stránce dostane `wptexturize` a `wpautop` ručně (`Plugin::applyTypographyIfRemoved()`), aby nepřišel o odstavce.
+### 6.6 Chyby
+
+- plný render i excerpt jdou přes `renderSafely()` / `renderExcerptSafely()`;
+- při chybě se vrací escapovaný zdroj v `<pre class="wp-texy-fallback">`;
+- nevalidní UTF-8 se v fallbacku nahradí U+FFFD (`ENT_SUBSTITUTE`);
+- chyba se loguje jen při `WP_DEBUG`.
 
 ## 7. Veřejné API
 
 Veřejné API je určeno pro další pluginy a integrace.
-
-Základní vstupní body jsou funkce:
 
 ```php
 wp_texy_policy( array $context = [] ): WpTexy\Policy
@@ -273,177 +215,130 @@ $html = wp_texy_render(
 );
 ```
 
-`$context` přijímá `author_id`, `context` (`post`/`comment`), `locale` a volitelně `render_config` (`WpTexy\RenderConfig`). Bez `render_config` se použije nastavení pluginu.
+`$context` přijímá:
 
-Pokud není uveden autor, použije se nejpřísnější profil hosta.
+- `author_id` – autor obsahu; bez něj se použije guest profil;
+- `context` – `post` nebo `comment` pro výběr KSES whitelistu;
+- `locale` – locale pro typografii;
+- `render_config` – volitelná instance `WpTexy\RenderConfig`; bez ní se použije nastavení pluginu.
 
-API musí:
+API při chybě vrací escapovaný zdroj, nikdy surové HTML.
 
-- přijímat zdrojový text;
-- určit bezpečnostní profil;
-- provést renderování;
-- bezpečně ošetřit chyby;
-- vrátit escapovaný zdroj, nikdy surové HTML.
+### 7.1 Konfigurace pro editory (plánováno)
 
-### 7.1 Oznámení o načtení pluginu
+WP Texy! nezná konkrétní editor. Pro editory poskytne generický payload:
 
-WP Texy! oznamuje dostupnost veřejného API akcí:
+```php
+wp_texy_config( array $context = [] ): array
+```
 
-`wp_texy_loaded`
+Payload obsahuje `api_version`, `profile_id`, `policy_version`, `allowedSyntax`, `locale` a `render_config`. Žádný klíč nesmí být specifický pro Texylu; konzument si je namapuje do svého UI.
 
-Předává také konstantu:
+Plugin oznamuje dostupnost API akcí `wp_texy_loaded` a konstantou `WP_TEXY_API_VERSION`. Verze API je nezávislá na verzi pluginu.
 
-`WP_TEXY_API_VERSION`
+Filtr `wp_texy_policy` (povolit jen zúžení politiky) a registr `wp_texy_syntaxes` jsou plánované; dnes je politika dána profily a snapshottem.
 
-Ostatní pluginy mohou ověřit kompatibilitu podle verze API.
+## 8. Editory a veřejné API
 
-Verze API je nezávislá na verzi samotného pluginu.
+WP Texy! nezná konkrétní editor. Sám vypíná blokový editor (`use_block_editor_for_post_type`) i TinyMCE (`user_can_richedit`) pro nakonfigurované Texy post typy, takže zůstane holá `<textarea>` a Gutenberg nemůže Texy zdroj přepsat na bloky.
 
-## 8. Náhled Texyly
+Editor (např. Texyla) je externí konzument: přes veřejné API získá politiku a konfiguraci a vykreslí náhled. Toolbar, dialogová okna, REST endpoint, autentizace a nonce patří jemu. WP Texy! zůstává funkční i bez editoru.
 
-Náhled editoru musí používat stejnou serverovou bezpečnostní politiku jako publikovaný obsah.
+Server vždy rozhoduje, jakou syntaxi a HTML může daný autor použít; klient si politiku nesmí určovat.
 
-REST endpoint **není** součástí WP Texy!. Transport, REST autentizaci, nonce a limitace řeší WP Texyla, která volá `wp_texy_render()` a `wp_texy_policy()`. WP Texy! tak zůstává funkční i bez editoru.
-
-Požadavky na náhled:
-
-- ověření oprávnění na straně WP Texyly;
-- ochrana požadavku pomocí WordPress REST autentizace a nonce;
-- validace vstupního textu;
-- bezpečná práce s identitou upravovaného příspěvku;
-- JSON odpověď;
-- bezpečné chybové stavy;
-- serverová kontrola konfigurace.
-
-Klient nesmí určovat vlastní bezpečnostní politiku.
-
-Server musí sám rozhodnout, jakou syntaxi a HTML může daný autor použít.
-
-Náhled musí pracovat se stejným profilem jako následné publikované vykreslení.
-
-## 9. Editor a konfigurace
-
-WP Texy! poskytuje serverovou informaci o povolených možnostech.
-
-Texyla ji používá pro přizpůsobení editoru.
-
-Editor může například skrýt nebo zakázat tlačítka pro syntaxi, kterou autor nemá povolenou.
-
-Tato informace slouží pouze pro uživatelské rozhraní.
-
-Skutečné bezpečnostní ověření vždy provádí server.
-
-## 10. Cache
+## 9. Cache
 
 Cache je optimalizace, nikoliv zdroj bezpečnostních rozhodnutí.
 
-Výstup lze ukládat až po ověření renderovací pipeline.
+Ukládá se do post meta:
 
-Cache musí zohledňovat minimálně:
+- `_wp_texy_html` – vyrenderované HTML;
+- `_wp_texy_html_fingerprint` – otisk.
 
-- identitu obsahu;
-- změnu zdrojového textu;
-- identitu a verzi bezpečnostního profilu;
-- verzi renderovací konfigurace;
-- verzi enginu, pokud ovlivňuje výstup.
+Otisk obsahuje zdrojový text, politiku, locale, konfiguraci renderu, verzi Texy, verzi pluginu, epochu a formát cache. Při neshodě se HTML nikdy nepoužije.
 
-Při změně obsahu, autora, profilu nebo globální politiky musí dojít k invalidaci odpovídající cache.
+Invalidace:
 
-Cache nikdy nesmí způsobit, že návštěvník dostane HTML vytvořené podle oprávnění jiného autora.
+- změna obsahu, autora, politiky nebo nastavení;
+- upgrade pluginu nebo Texy;
+- změna locale;
+- ruční `wp texy cache flush` / `rebuild` nebo tlačítko v administraci.
 
-## 11. Gutenberg a klasický editor
+Cache se ukládá přes `wp_slash()`, protože `update_post_meta()` hodnotu unslashuje; jinak by HTML přišlo o backslashe v ukázkách kódu. Formát cache je verzovaný (`Cache::FORMAT`).
 
-Cílové editorové prostředí je klasický editor s Texylou.
+## 10. Administrace a WP-CLI
 
-WP Texy! sám vypíná blokový editor (`use_block_editor_for_post_type`) i TinyMCE (`user_can_richedit`) pro nakonfigurované Texy post typy, takže zůstane holá `<textarea>` a Gutenberg nemůže Texy zdroj přepsat na bloky.
+Administrační stránka je v *Nastavení → WP Texy!*, capability `manage_options`, s nonce. Umožňuje:
 
-WP Texyla do tohoto prostředí přidává toolbar, dialogová okna a napojení na REST náhled.
+- vybrat Texy post typy;
+- zapnout komentáře a popisy termínů;
+- nastavit nejvyšší úroveň nadpisu, typografii, dělení slov a délku výňatku;
+- obnovit výchozí hodnoty, exportovat/importovat JSON a přebudovat cache.
 
-## 12. Administrace
+WP-CLI:
 
-WP Texy! spravuje vlastní nastavení a bezpečnostní profily.
+```bash
+wp texy cache flush
+wp texy cache rebuild
+```
 
-WP Texyla spravuje editorové rozhraní.
-
-Označení příspěvku jako Texy je explicitní rozhodnutí autora nebo správce.
-
-Změna příznaku nesmí sama o sobě zvýšit oprávnění autora.
-
-Administrativní operace musí používat standardní WordPress kontroly oprávnění a nonce.
-
-## 13. Uninstall
+## 11. Uninstall
 
 Při deaktivaci pluginu se žádná data nemažou.
 
 Při úplném odinstalování plugin maže jen vlastní identifikátory:
 
-- options `wp_texy_settings`, `wp_texy_cache_epoch`, `wp_texy_version`,
+- options `wp_texy_settings`, `wp_texy_cache_epoch`, `wp_texy_version`;
 - post meta `_wp_texy`, `_wp_texy_policy`, `_wp_texy_html`, `_wp_texy_html_fingerprint`.
 
 Na multisite `uninstall.php` projde všechny weby sítě (`switch_to_blog()`).
 
 Obsah příspěvků se nesmí automaticky mazat ani převádět.
 
-## 14. Testování a kvalita
+## 12. Testování a kvalita
 
 Projekt používá PHP 8.4 a Texy 4.x.
 
-Aktuální kontrola kvality:
-
 - PHPStan level 8 + strict a deprecation rules;
-- PHPUnit: 93 testů / 185 tvrzení (k 0.0.3);
-- unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů a KSES bypassu;
-- integrační testy s reálným WordPressem zatím chybí (M6);
-- testy REST endpointu nejsou součástí WP Texy! (endpoint patří WP Texyle).
+- PHPUnit: 99 testů / 197 tvrzení;
+- unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
+- integrační testy s reálným WordPressem zatím chybí;
+- testy REST endpointu nejsou součástí WP Texy! (endpoint patří konzumentovi/editoru).
 
-Zvláštní pozornost musí být věnována rozdílu mezi:
+Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním návštěvníka, povolenou Texy syntaxí, povoleným surovým HTML a povolenými URL.
 
-- oprávněním autora;
-- oprávněním aktuálního návštěvníka;
-- povolenou Texy syntaxí;
-- povoleným surovým HTML;
-- povolenými URL.
-
-## 15. Aktuální stav implementace
-
-**Stav k 0.0.3 (2026-12-11).** Podrobný audit a odchylky: `ARCHITECTURE-AUDIT.md`.
+## 13. Aktuální stav a plán
 
 ### Hotové
 
-- Základní struktura, Requirements a autoload.
-- Veřejná akce `wp_texy_loaded`, funkce `wp_texy_policy()` a `wp_texy_render()`.
-- Překladač WordPress konfigurace, profily `guest`/`author`/`trusted`, HTML a URL politika.
-- Snapshot politiky u příspěvku, cache s otiskem a `FORMAT`.
-- Příznak `_wp_texy`, zpracování `the_content` a `the_excerpt`, vypnutí editorů, metabox.
-- KSES bypass jen pro Texy příspěvek s nonce vázaným na příspěvek.
-- Nastavení, export/import, reset, admin stránka, WP-CLI cache.
-- 93 testů, PHPStan level 8.
+- M1: politiky, profily, translator, testy.
+- M2: render API, `_wp_texy`, `the_content`, vypnutí editorů, metabox.
+- M3: snapshot politiky, cache s otiskem, nastavení, WP-CLI, REST detail.
+- M4: výňatky, RSS výňatek, komentáře, popisy termínů, typografie ve feedech.
 
 ### Zbývá
 
-- M4: výpisy, RSS, komentáře, popisy termínů.
-- M5: konfigurace pro Texylu (`allowedSyntax`, locale, vlastní syntaxe), filtr `wp_texy_policy` (jen zúžení), `wp_texy_grants`.
-- M6: integrační testy s WordPressem, CI, release.
-- Rozhodnutí: výchozí Texy post typy vs. Gutenberg, odebrání typu a `_wp_texy`, snapshot vs. změna práv.
-- Druhý `wp_kses` pro guest/author jako defense-in-depth (D4.4).
+- **M5** – veřejné konfigurační API pro editory: `wp_texy_config()`, filtr `wp_texy_policy` (jen zúžení), filtr `wp_texy_grants`, registr `wp_texy_syntaxes`.
+- **M6** – integrační testy s WordPressem, CI, release.
+- rozhodnutí: výchozí Texy post typy vs. Gutenberg, odebrání typu a `_wp_texy`, snapshot vs. změna práv;
+- druhý `wp_kses` pro guest/author jako defense-in-depth.
 
-## 16. Doporučené pořadí dalšího vývoje
+## 14. Klíčová rozhodnutí a limity
 
-1. M4 – výpisy, RSS a komentáře.
-2. M5 – konfigurace pro Texylu.
-3. M6 – integrační testy, CI a release.
-4. Rozhodnutí o limitech a druhý `wp_kses`.
+- **Snapshot politiky** je vědomá volba: změna práv autora se projeví až při uložení, aby obsah nezačal tiše vykreslovat s vyššími právy.
+- **Výchozí `post_types = ['post']`** vypíná Gutenberg všem příspěvkům, i netexy. Je to výchozí chování, ne náhoda.
+- **Odebrání post typu z nastavení** nemaže existující `_wp_texy`; takový obsah se dál renderuje jako Texy, ale editor se zapne. Řešení je otevřené.
+- **Cache v post meta** je jednoduchá a bezpečná, ale u velkých webů nafukuje DB; objektová cache nebo vlastní tabulka je možné budoucí optimum.
+- **Druhý `wp_kses`** pro guest/author dnes chybí; spoléháme na Texy HTML a URL politiku.
+- **Komentáře a termíny** jsou ve výchozím stavu vypnuté a používají guest profil.
+- **REST náhled** patří konzumentovi/editoru; WP Texy! dodává jen render API a konfiguraci.
+- **Filtry `wp_texy_policy` a `wp_texy_grants`** nejsou implementované; politika je dána profily a snapshottem.
+- **WP Texy! nezná žádný editor**; veškerá integrace jde přes `wp_texy_*` API a žádný hook nesmí být pojmenovaný podle editoru.
 
----
+## 15. Konvence
 
-## Závěrečné architektonické rozhodnutí
-
-**Koncepce WP Texy! se nepřepracovává.**
-
-Zachovává se oddělení engine, WordPress integrace a editoru.
-
-WP Texy! je samostatný základ pro zpracování Texy obsahu ve WordPressu. Texyla je samostatný editor a WP Texyla zajišťuje jejich propojení.
-
-Bezpečnostní politika je odpovědností serveru. Editor ji pouze respektuje a přizpůsobuje jí své rozhraní.
-
-Tento dokument slouží jako výchozí architektonická smlouva pro další vývoj. Pokud se některé rozhodnutí změní, musí se změna promítnout také do dokumentace.
+- funkce: `wp_texy_*`;
+- hooky: `wp_texy_*` (podtržítka, ne slash);
+- třídy: `WpTexy\*`;
+- konstanty: `WP_TEXY_*`;
+- options/meta: `wp_texy_*` / `_wp_texy_*`.

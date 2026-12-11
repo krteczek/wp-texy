@@ -25,6 +25,18 @@ final class SettingsTest extends TestCase
         self::assertSame(2, $settings->get('heading_top'));
         self::assertSame(55, $settings->get('excerpt_words'));
         self::assertTrue($settings->get('typography'));
+        self::assertFalse($settings->get('comments'));
+        self::assertFalse($settings->get('terms'));
+    }
+
+    #[Test]
+    public function commentsAndTermsCanBeEnabled(): void
+    {
+        $settings = new Settings();
+        $settings->update(['comments' => true, 'terms' => true]);
+
+        self::assertTrue($settings->get('comments'));
+        self::assertTrue($settings->get('terms'));
     }
 
     #[Test]

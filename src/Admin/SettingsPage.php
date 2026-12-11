@@ -95,6 +95,8 @@ final class SettingsPage
 
                 $this->settings->update([
                     'post_types' => $types,
+                    'comments' => isset($_POST['comments']),
+                    'terms' => isset($_POST['terms']),
                     'heading_top' => isset($_POST['heading_top']) ? (int) $_POST['heading_top'] : 2,
                     'typography' => isset($_POST['typography']),
                     'hyphenation' => isset($_POST['hyphenation']),
@@ -151,6 +153,20 @@ final class SettingsPage
         }
 
         echo '</fieldset>';
+
+        echo '<h2>' . esc_html__('Další obsah', 'wp-texy') . '</h2>';
+
+        printf(
+            '<p><label><input type="checkbox" name="comments" value="1"%s> %s</label></p>',
+            $values['comments'] === true ? ' checked="checked"' : '',
+            esc_html__('Zpracovat komentáře jako Texy', 'wp-texy'),
+        );
+
+        printf(
+            '<p><label><input type="checkbox" name="terms" value="1"%s> %s</label></p>',
+            $values['terms'] === true ? ' checked="checked"' : '',
+            esc_html__('Zpracovat popisy kategorií a štítků jako Texy', 'wp-texy'),
+        );
 
         echo '<h2>' . esc_html__('Vykreslování', 'wp-texy') . '</h2>';
 

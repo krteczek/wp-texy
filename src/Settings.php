@@ -19,6 +19,8 @@ final class Settings
     /** @var array<string, mixed> */
     public const DEFAULTS = [
         'post_types' => ['post'],
+        'comments' => false,
+        'terms' => false,
         'heading_top' => 2,
         'typography' => true,
         'hyphenation' => true,
@@ -130,6 +132,8 @@ final class Settings
 
         return [
             'post_types' => $types === [] ? self::DEFAULTS['post_types'] : $types,
+            'comments' => self::toBool($values['comments'] ?? false, false),
+            'terms' => self::toBool($values['terms'] ?? false, false),
             'heading_top' => $headingTop,
             'typography' => self::toBool($values['typography'] ?? true, true),
             'hyphenation' => self::toBool($values['hyphenation'] ?? true, true),

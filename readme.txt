@@ -23,7 +23,7 @@ The plugin provides:
 * an admin settings page and WP-CLI commands for cache maintenance,
 * a small public API: `wp_texy_policy()` and `wp_texy_render()`.
 
-WP Texy! works without the Texyla editor. The editor integration belongs to the separate WP Texyla plugin.
+WP Texy! works without any editor plugin. Editor integrations are separate projects that consume its public API; WP Texy! does not know or depend on a specific editor.
 
 == Installation ==
 

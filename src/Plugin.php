@@ -84,6 +84,9 @@ final class Plugin
         add_action('wp', [$this, 'disableTypographyFilters'], 1);
         add_filter('the_content', [$this, 'filterContent'], 9);
         add_filter('the_excerpt', [$this, 'filterExcerpt'], 9);
+        add_filter('the_excerpt_rss', [$this, 'filterExcerptRss'], 9);
+        add_filter('comment_text', [$this, 'filterComment'], 9, 2);
+        add_filter('term_description', [$this, 'filterTermDescription'], 9, 3);
         add_filter('use_block_editor_for_post_type', [$this, 'disableBlockEditor'], 10, 2);
         add_filter('user_can_richedit', [$this, 'disableRichEdit']);
         add_filter('wp_editor_settings', [$this, 'texyEditorSettings'], 10, 2);
@@ -228,6 +231,38 @@ final class Plugin
     }
 
     /**
+     * RSS výňatek se chová stejně jako `the_excerpt`.
+     */
+    public function filterExcerptRss(string $excerpt): string
+    {
+        return $this->filterExcerpt($excerpt);
+    }
+
+    /**
+     * Komentáře jsou obsah návštěvníka, proto guest profil.
+     */
+    public function filterComment(string $commentText, mixed $comment = null): string
+    {
+        if ($this->settings->get('comments') !== true) {
+            return $commentText;
+        }
+
+        return $this->renderGuestContent($commentText);
+    }
+
+    /**
+     * Popisy kategorií a štítků jsou také veřejný obsah, proto guest profil.
+     */
+    public function filterTermDescription(string $description, int $termId = 0, string $taxonomy = ''): string
+    {
+        if ($this->settings->get('terms') !== true) {
+            return $description;
+        }
+
+        return $this->renderGuestContent($description);
+    }
+
+    /**
      * Gutenberg nesmí Texy zdroj interpretovat jako bloky.
      */
     public function disableBlockEditor(bool $useBlockEditor, string $postType): bool
@@ -281,6 +316,14 @@ final class Plugin
      */
     public function disableTypographyFilters(): void
     {
+        if (is_feed()) {
+            // Feed prochází všechny příspěvky přes `the_content`; filtry
+            // odpojíme jednou, netexy obsah dostane typografii ručně.
+            $this->removeTypographyFilters();
+
+            return;
+        }
+
         if (!is_singular()) {
             return;
         }
@@ -291,11 +334,18 @@ final class Plugin
             return;
         }
 
+        $this->removeTypographyFilters();
+    }
+
+    private function removeTypographyFilters(): void
+    {
         $removed = remove_filter('the_content', 'wpautop', 10);
         $removed = remove_filter('the_content', 'wptexturize', 10) || $removed;
         $this->typographyFiltersRemoved = $removed;
 
-        add_action('shutdown', [$this, 'restoreTypographyFilters']);
+        if ($removed) {
+            add_action('shutdown', [$this, 'restoreTypographyFilters']);
+        }
     }
 
     /**
@@ -320,11 +370,7 @@ final class Plugin
             return $result;
         }
 
-        $removed = remove_filter('the_content', 'wpautop', 10);
-        $removed = remove_filter('the_content', 'wptexturize', 10) || $removed;
-        $this->typographyFiltersRemoved = $removed;
-
-        add_action('shutdown', [$this, 'restoreTypographyFilters']);
+        $this->removeTypographyFilters();
 
         return $result;
     }
@@ -495,6 +541,19 @@ final class Plugin
     {
         return PolicyStore::forPost($post->ID)
             ?? wp_texy_policy(['author_id' => (int) $post->post_author]);
+    }
+
+    /**
+     * Obsah bez autora (komentáře, popisy termínů) se řídí guest profilem.
+     */
+    private function renderGuestContent(string $source): string
+    {
+        return $this->renderSafely(
+            $source,
+            wp_texy_policy(),
+            $this->locale(),
+            $this->settings->renderConfig(),
+        );
     }
 
     private function renderSafely(string $source, Policy $policy, string $locale, RenderConfig $config): string
