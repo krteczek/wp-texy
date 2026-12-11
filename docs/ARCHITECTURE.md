@@ -240,7 +240,9 @@ Payload obsahuje `api_version`, `profile_id`, `policy_version`, `is_texy`, `allo
 
 Plugin oznamuje dostupnost API akcí `wp_texy_loaded` a konstantou `WP_TEXY_API_VERSION`. Verze API je nezávislá na verzi pluginu.
 
-Filtr `wp_texy_policy` (jen zúžení) a `wp_texy_grants` jsou implementované; registr `wp_texy_syntaxes` je plánovaný (M5b).
+Filtr `wp_texy_policy` (jen zúžení), `wp_texy_grants` a registr `wp_texy_syntaxes` jsou implementované.
+
+`wp_texy_syntaxes` vrací seznam callable `function (Texy $texy): void`, které zaregistrují vlastní inline/block syntaxi. Registrují se **před** aplikací politiky, takže je politika může jen povolit nebo zakázat; bez záznamu v `wp_texy_grants` zůstávají vypnuté.
 
 ## 8. Editory a veřejné API
 
@@ -304,7 +306,7 @@ Obsah příspěvků se nesmí automaticky mazat ani převádět.
 Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
-- PHPUnit: 110 testů / 217 tvrzení;
+- PHPUnit: 112 testů / 219 tvrzení;
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační testy s reálným WordPressem zatím chybí;
 - testy REST endpointu nejsou součástí WP Texy! (endpoint patří konzumentovi/editoru).
@@ -319,11 +321,10 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - M2: render API, `_wp_texy`, `the_content`, vypnutí editorů, metabox.
 - M3: snapshot politiky, cache s otiskem, nastavení, WP-CLI, REST detail.
 - M4: výňatky, RSS výňatek, komentáře, popisy termínů, typografie ve feedech.
-- M5: `wp_texy_config()`, `post_id` se snapshottem, filtr `wp_texy_policy` (jen zúžení), filtr `wp_texy_grants`.
+- M5: `wp_texy_config()`, `post_id` se snapshottem, filtr `wp_texy_policy` (jen zúžení), filtr `wp_texy_grants`, registr `wp_texy_syntaxes`.
 
 ### Zbývá
 
-- **M5b** – registr `wp_texy_syntaxes` pro vlastní serverové syntaxe.
 - **M6** – integrační testy s WordPressem, CI, release.
 - rozhodnutí: výchozí Texy post typy vs. Gutenberg, odebrání typu a `_wp_texy`, snapshot vs. změna práv;
 - druhý `wp_kses` pro guest/author jako defense-in-depth.

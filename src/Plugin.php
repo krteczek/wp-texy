@@ -35,8 +35,6 @@ final class Plugin
 
     private Cache $cache;
 
-    private Renderer $renderer;
-
     /**
      * Byly kvůli Texy příspěvku na stránce odpojeny wpautop/wptexturize?
      * Ostatní obsah na stejné stránce je pak musí dostat ručně.
@@ -47,7 +45,6 @@ final class Plugin
     {
         $this->settings = new Settings();
         $this->cache = new Cache();
-        $this->renderer = new Renderer();
     }
 
     public static function boot(): void
@@ -558,10 +555,15 @@ final class Plugin
         );
     }
 
+    private function renderer(): Renderer
+    {
+        return new Renderer(_wp_texy_syntax_registrars());
+    }
+
     private function renderSafely(string $source, Policy $policy, string $locale, RenderConfig $config): string
     {
         try {
-            return $this->renderer->render($source, $policy, $locale, $config);
+            return $this->renderer()->render($source, $policy, $locale, $config);
         } catch (Throwable $error) {
             $this->logRenderError($error);
 
@@ -572,7 +574,7 @@ final class Plugin
     private function renderExcerptSafely(string $source, Policy $policy, string $locale, int $words, RenderConfig $config): string
     {
         try {
-            return $this->renderer->excerpt($source, $policy, $locale, $words, $config);
+            return $this->renderer()->excerpt($source, $policy, $locale, $words, $config);
         } catch (Throwable $error) {
             $this->logRenderError($error);
 

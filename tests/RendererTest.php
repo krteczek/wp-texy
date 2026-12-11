@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Texy\InvalidInputException;
+use Texy\Texy;
 use WpTexy\Profiles;
 use WpTexy\RenderConfig;
 use WpTexy\Renderer;
@@ -121,6 +122,38 @@ final class RendererTest extends TestCase
         $html = \wp_texy_render('### Nadpis', ['author_id' => 2]);
 
         self::assertStringContainsString('<h5>', $html);
+    }
+
+    #[Test]
+    public function syntaxRegistrarsAreApplied(): void
+    {
+        $called = false;
+        $registrar = static function (Texy $texy) use (&$called): void {
+            $called = true;
+            $texy->addInlineSyntax('test/custom', '~@@(.+?)@@~', static fn () => null);
+        };
+
+        (new Renderer([$registrar]))->render('text', Profiles::forUser(0));
+
+        self::assertTrue($called);
+    }
+
+    #[Test]
+    public function syntaxFilterIsUsedByRenderFunction(): void
+    {
+        $called = false;
+
+        add_filter('wp_texy_syntaxes', static function (array $registrars) use (&$called): array {
+            $registrars[] = static function (Texy $texy) use (&$called): void {
+                $called = true;
+            };
+
+            return $registrars;
+        });
+
+        \wp_texy_render('text', ['author_id' => 0]);
+
+        self::assertTrue($called);
     }
 
     #[Test]
