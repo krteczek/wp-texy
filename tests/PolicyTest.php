@@ -116,6 +116,24 @@ final class PolicyTest extends TestCase
     }
 
     #[Test]
+    public function emptyTagsAreSubsetOfNoTags(): void
+    {
+        $base = new Policy('guest', ['phrase/strong' => true], false);
+        $candidate = new Policy('guest', ['phrase/strong' => true], []);
+
+        self::assertTrue($candidate->isSubsetOf($base));
+    }
+
+    #[Test]
+    public function emptyClassesAndStylesAreSubsetOfFalse(): void
+    {
+        $base = new Policy('guest', ['phrase/strong' => true], false);
+        $candidate = new Policy('guest', ['phrase/strong' => true], false, [], []);
+
+        self::assertTrue($candidate->isSubsetOf($base));
+    }
+
+    #[Test]
     public function fingerprintIsStableRegardlessOfKeyOrder(): void
     {
         $first = new Policy(

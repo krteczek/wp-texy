@@ -62,6 +62,15 @@ final class CacheTest extends TestCase
     }
 
     #[Test]
+    public function fingerprintChangesWithSyntaxFingerprint(): void
+    {
+        $base = $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig());
+
+        self::assertSame($base, $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig(), ''));
+        self::assertNotSame($base, $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig(), 'v2'));
+    }
+
+    #[Test]
     public function fingerprintChangesWithEpoch(): void
     {
         $before = $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig());

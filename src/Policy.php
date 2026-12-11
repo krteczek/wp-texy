@@ -138,7 +138,7 @@ final class Policy
 
     private function tagsAreSubsetOf(self $other): bool
     {
-        if ($this->allowedTags === false) {
+        if ($this->allowedTags === false || $this->allowedTags === []) {
             return true;
         }
 
@@ -189,7 +189,7 @@ final class Policy
      */
     private function listIsSubsetOf(bool|array $candidate, bool|array $base): bool
     {
-        if ($candidate === false) {
+        if ($candidate === false || $candidate === []) {
             return true;
         }
 

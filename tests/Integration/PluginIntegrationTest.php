@@ -21,7 +21,7 @@ final class PluginIntegrationTest extends TestCase
     protected function setUp(): void
     {
         if (!defined('WP_TEXY_INTEGRATION_AVAILABLE') || WP_TEXY_INTEGRATION_AVAILABLE !== true) {
-            self::markTestSkipped('Set WP_LOAD_PATH to a wp-load.php to run integration tests.');
+            self::markTestSkipped('Activate WP Texy! in the WP_LOAD_PATH installation to run integration tests.');
         }
     }
 
@@ -129,5 +129,47 @@ final class PluginIntegrationTest extends TestCase
         self::assertTrue($config['is_texy']);
         self::assertArrayHasKey('allowed_syntax', $config);
         self::assertArrayHasKey('render_config', $config);
+    }
+
+    #[Test]
+    public function commentsAndTermsAreRenderedWithoutDoubleFormatting(): void
+    {
+        $postId = $this->createPost('Text');
+        $commentId = (int) wp_insert_comment([
+            'comment_post_ID' => $postId,
+            'comment_author' => 'Tester',
+            'comment_author_email' => 'tester@example.com',
+            'comment_content' => "**ahoj**\n\nsvete",
+            'comment_approved' => 1,
+        ]);
+
+        $term = wp_insert_term('WP Texy integration term', 'category', [
+            'description' => "**ahoj**\n\nsvete",
+        ]);
+
+        self::assertFalse(is_wp_error($term));
+
+        $termId = (int) $term['term_id'];
+        $settingsFilter = static fn (): array => ['comments' => true, 'terms' => true];
+        add_filter('pre_option_wp_texy_settings', $settingsFilter);
+
+        try {
+            ob_start();
+            comment_text($commentId);
+            $commentHtml = (string) ob_get_clean();
+            $termHtml = term_description($termId, 'category');
+        } finally {
+            remove_filter('pre_option_wp_texy_settings', $settingsFilter);
+            wp_delete_comment($commentId, true);
+            wp_delete_term($termId, 'category');
+        }
+
+        self::assertStringContainsString('<strong>ahoj</strong>', $commentHtml);
+        self::assertStringNotContainsString('<br', $commentHtml);
+        self::assertSame(2, substr_count($commentHtml, '<p>'));
+
+        self::assertStringContainsString('<strong>ahoj</strong>', $termHtml);
+        self::assertStringNotContainsString('<br', $termHtml);
+        self::assertSame(2, substr_count($termHtml, '<p>'));
     }
 }

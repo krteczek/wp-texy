@@ -26,7 +26,11 @@ if (!defined('WP_USE_THEMES')) {
 require_once $wpLoad;
 
 if (!function_exists('wp_texy_policy')) {
-    require_once dirname(__DIR__, 2) . '/texy.php';
+    // Plugin musí být ve WordPressu aktivovaný. Načítat ho až po wp-load.php
+    // by znamenalo, že přijdou o plugins_loaded a init.
+    define('WP_TEXY_INTEGRATION_AVAILABLE', false);
+
+    return;
 }
 
 define('WP_TEXY_INTEGRATION_AVAILABLE', true);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use WpTexy\Policy;
 use WpTexy\PolicyStore;
 use WpTexy\PostMeta;
+use WpTexy\PostTypes;
 use WpTexy\Profiles;
 use WpTexy\RenderConfig;
 use WpTexy\Renderer;
@@ -66,6 +67,22 @@ if (!function_exists('_wp_texy_syntax_registrars')) {
     }
 }
 
+if (!function_exists('_wp_texy_syntax_fingerprint')) {
+    /**
+     * Stabilní verze registru vlastních syntaxí pro cache.
+     */
+    function _wp_texy_syntax_fingerprint(): string
+    {
+        if (!function_exists('apply_filters')) {
+            return '';
+        }
+
+        $fingerprint = apply_filters('wp_texy_syntaxes_fingerprint', '');
+
+        return is_string($fingerprint) ? $fingerprint : '';
+    }
+}
+
 if (!function_exists('wp_texy_policy')) {
     /**
      * Vrátí bezpečnostní politiku pro daný kontext.
@@ -77,10 +94,6 @@ if (!function_exists('wp_texy_policy')) {
      */
     function wp_texy_policy(array $context = []): Policy
     {
-        $authorId = isset($context['author_id']) && is_int($context['author_id'])
-            ? $context['author_id']
-            : 0;
-
         $postId = isset($context['post_id']) && is_int($context['post_id'])
             ? $context['post_id']
             : 0;
@@ -89,21 +102,34 @@ if (!function_exists('wp_texy_policy')) {
             ? $context['context']
             : 'post';
 
-        if ($postId > 0 && function_exists('get_post_meta')) {
-            $stored = PolicyStore::forPost($postId);
+        if ($postId > 0) {
+            if (function_exists('get_post_meta')) {
+                $stored = PolicyStore::forPost($postId);
 
-            if ($stored !== null) {
-                return _wp_texy_apply_policy_filter($stored, $context);
+                if ($stored !== null) {
+                    return _wp_texy_apply_policy_filter($stored, $context);
+                }
             }
+
+            if (function_exists('get_post')) {
+                $post = get_post($postId);
+
+                if ($post instanceof \WP_Post) {
+                    return _wp_texy_apply_policy_filter(
+                        Profiles::forUser((int) $post->post_author, $contextName),
+                        $context,
+                    );
+                }
+            }
+
+            // Příspěvek neexistuje (nebo WP API chybí): nikdy nepoužij
+            // podvržený author_id, skonči na nejpřísnějším profilu.
+            return _wp_texy_apply_policy_filter(Profiles::forUser(0, $contextName), $context);
         }
 
-        if ($authorId <= 0 && $postId > 0 && function_exists('get_post')) {
-            $post = get_post($postId);
-
-            if ($post instanceof \WP_Post) {
-                $authorId = (int) $post->post_author;
-            }
-        }
+        $authorId = isset($context['author_id']) && is_int($context['author_id'])
+            ? $context['author_id']
+            : 0;
 
         return _wp_texy_apply_policy_filter(Profiles::forUser($authorId, $contextName), $context);
     }
@@ -186,7 +212,7 @@ if (!function_exists('wp_texy_config')) {
                 'typography' => $renderConfig->typography,
                 'hyphenation' => $renderConfig->hyphenation,
             ],
-            'post_types' => function_exists('get_option') ? (new Settings())->postTypes() : [],
+            'post_types' => function_exists('get_option') ? PostTypes::effective(new Settings()) : [],
         ];
     }
 }

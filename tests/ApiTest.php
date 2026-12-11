@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WpTexy\Policy;
 use WpTexy\PolicyStore;
+use WpTexy\Plugin;
 use WpTexy\PostMeta;
 use WpTexy\Profiles;
 use WpTexy\Settings;
@@ -63,6 +64,44 @@ final class ApiTest extends TestCase
     }
 
     #[Test]
+    public function authorIdCannotOverridePostAuthor(): void
+    {
+        $this->post(10, 1);
+
+        $policy = \wp_texy_policy(['post_id' => 10, 'author_id' => 2]);
+
+        self::assertSame(Profiles::AUTHOR, $policy->id);
+    }
+
+    #[Test]
+    public function authorIdIsIgnoredForGuestPost(): void
+    {
+        $this->post(10, 0);
+
+        $policy = \wp_texy_policy(['post_id' => 10, 'author_id' => 2]);
+
+        self::assertSame(Profiles::GUEST, $policy->id);
+    }
+
+    #[Test]
+    public function missingPostNeverUsesSuppliedAuthor(): void
+    {
+        \WpTexyStubs::$post = null;
+
+        $policy = \wp_texy_policy(['post_id' => 999, 'author_id' => 2]);
+
+        self::assertSame(Profiles::GUEST, $policy->id);
+    }
+
+    #[Test]
+    public function authorIdIsUsedWithoutPostId(): void
+    {
+        $policy = \wp_texy_policy(['author_id' => 2]);
+
+        self::assertSame(Profiles::TRUSTED, $policy->id);
+    }
+
+    #[Test]
     public function configContainsGenericEditorData(): void
     {
         $this->post(10, 1);
@@ -77,6 +116,24 @@ final class ApiTest extends TestCase
         self::assertTrue($config['is_texy']);
         self::assertIsArray($config['allowed_syntax']);
         self::assertSame(['post'], $config['post_types']);
+    }
+
+    #[Test]
+    public function configUsesEffectivePostTypes(): void
+    {
+        add_filter('wp_texy_post_types', static function (array $types): array {
+            $types[] = 'product';
+
+            return $types;
+        });
+
+        $plugin = Plugin::instance();
+
+        self::assertContains('product', $plugin->texyPostTypes());
+
+        $config = \wp_texy_config(['author_id' => 1]);
+
+        self::assertContains('product', $config['post_types']);
     }
 
     #[Test]

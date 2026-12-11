@@ -33,3 +33,53 @@ jobs:
 
       - name: Composer validate
         run: composer validate --no-check-publish
+
+  integration:
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Install WP-CLI
+        run: |
+          curl -sS -o /usr/local/bin/wp https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+          chmod +x /usr/local/bin/wp
+
+      - name: Install WordPress
+        run: |
+          mkdir -p /tmp/wp
+          wp core download --path=/tmp/wp --allow-root
+          wp config create --path=/tmp/wp --dbname=wordpress --dbuser=root --dbpass=root --dbhost=127.0.0.1:3306 --allow-root
+          wp core install --path=/tmp/wp --url=http://localhost --title="WP Texy CI" --admin_user=admin --admin_password=password --admin_email=ci@example.com --skip-email --allow-root
+          ln -s "$GITHUB_WORKSPACE" /tmp/wp/wp-content/plugins/wp-texy
+          wp plugin activate wp-texy --path=/tmp/wp --allow-root
+
+      - name: Integration tests
+        env:
+          WP_LOAD_PATH: /tmp/wp/wp-load.php
+        run: vendor/bin/phpunit -c phpunit-integration.xml

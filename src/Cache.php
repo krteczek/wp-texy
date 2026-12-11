@@ -27,8 +27,13 @@ final class Cache
      */
     private const FORMAT = 2;
 
-    public function fingerprint(string $source, Policy $policy, string $locale, RenderConfig $config): string
-    {
+    public function fingerprint(
+        string $source,
+        Policy $policy,
+        string $locale,
+        RenderConfig $config,
+        string $syntaxFingerprint = '',
+    ): string {
         return hash('sha256', implode('|', [
             'wp-texy:' . $this->pluginVersion(),
             'texy:' . Texy::Version,
@@ -38,6 +43,7 @@ final class Cache
             'policy:' . $policy->fingerprint(),
             'locale:' . $locale,
             'config:' . $config->fingerprint(),
+            'syntax:' . $syntaxFingerprint,
         ]));
     }
 

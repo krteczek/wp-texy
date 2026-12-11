@@ -23,7 +23,7 @@ defined('ABSPATH') || exit;
  */
 final class Plugin
 {
-    public const POST_TYPES_FILTER = 'wp_texy_post_types';
+    public const POST_TYPES_FILTER = PostTypes::FILTER;
 
     public const VERSION_OPTION = 'wp_texy_version';
 
@@ -136,15 +136,7 @@ final class Plugin
      */
     public function texyPostTypes(): array
     {
-        $types = apply_filters(self::POST_TYPES_FILTER, $this->settings->postTypes());
-
-        if (!is_array($types)) {
-            return $this->settings->postTypes();
-        }
-
-        $filtered = array_values(array_filter($types, 'is_string'));
-
-        return $filtered === [] ? $this->settings->postTypes() : $filtered;
+        return PostTypes::effective($this->settings);
     }
 
     /**
@@ -184,7 +176,13 @@ final class Plugin
         // Renderování `$post->post_content` by obojí zahodilo.
         $source = $content;
 
-        $fingerprint = $this->cache->fingerprint($source, $policy, $locale, $config);
+        $fingerprint = $this->cache->fingerprint(
+            $source,
+            $policy,
+            $locale,
+            $config,
+            _wp_texy_syntax_fingerprint(),
+        );
         $cached = $this->cache->get($post->ID, $fingerprint);
 
         if ($cached !== null) {
@@ -496,7 +494,13 @@ final class Plugin
             PolicyStore::store($postId, $policy);
         }
 
-        $fingerprint = $this->cache->fingerprint($source, $policy, $locale, $config);
+        $fingerprint = $this->cache->fingerprint(
+            $source,
+            $policy,
+            $locale,
+            $config,
+            _wp_texy_syntax_fingerprint(),
+        );
 
         if ($this->cache->get($postId, $fingerprint) !== null) {
             return;

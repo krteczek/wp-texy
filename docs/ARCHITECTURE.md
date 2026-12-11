@@ -79,7 +79,7 @@ Mapa syntaxí je konstanta `Profiles::SYNTAX` v `src/Profiles.php`. Profily:
 - `author` – další formátování, odkazy, obrázky, tabulky, nadpisy, bloky kódu a surové HTML (to až podle KSES);
 - `trusted` – všechny syntaxe kromě direktiv (`script`), plné HTML.
 
-Filtr `wp_texy_grants` pro rozšíření mapy je plánován; do té doby se mapa mění v kódu.
+Filtr `wp_texy_grants` je implementovaný a umožňuje upravit mapu syntaxí pro jednotlivé profily.
 
 ### 4.2 HTML politika
 
@@ -218,8 +218,8 @@ $html = wp_texy_render(
 
 `$context` přijímá:
 
-- `author_id` – autor obsahu; bez něj se použije guest profil;
-- `post_id` – volitelné ID příspěvku; použije se jeho uložený snapshot politiky a autor;
+- `author_id` – autor obsahu; použije se jen tehdy, když není zadán `post_id`;
+- `post_id` – volitelné ID příspěvku; autor se bere výhradně z příspěvku (nebo z jeho snapshotu), předaný `author_id` se ignoruje;
 - `context` – `post` nebo `comment` pro výběr KSES whitelistu;
 - `locale` – locale pro typografii;
 - `render_config` – volitelná instance `WpTexy\RenderConfig`; bez ní se použije nastavení pluginu.
@@ -242,7 +242,7 @@ Plugin oznamuje dostupnost API akcí `wp_texy_loaded` a konstantou `WP_TEXY_API_
 
 Filtr `wp_texy_policy` (jen zúžení), `wp_texy_grants` a registr `wp_texy_syntaxes` jsou implementované.
 
-`wp_texy_syntaxes` vrací seznam callable `function (Texy $texy): void`, které zaregistrují vlastní inline/block syntaxi. Registrují se **před** aplikací politiky, takže je politika může jen povolit nebo zakázat; bez záznamu v `wp_texy_grants` zůstávají vypnuté.
+`wp_texy_syntaxes` vrací seznam callable `function (Texy $texy): void`, které zaregistrují vlastní inline/block syntaxi. Registrují se **před** aplikací politiky, takže je politika může jen povolit nebo zakázat; bez záznamu v `wp_texy_grants` zůstávají vypnuté. Pro cache musí rozšíření dodat stabilní verzi filtrem `wp_texy_syntaxes_fingerprint`.
 
 ## 8. Editory a veřejné API
 
@@ -261,7 +261,9 @@ Ukládá se do post meta:
 - `_wp_texy_html` – vyrenderované HTML;
 - `_wp_texy_html_fingerprint` – otisk.
 
-Otisk obsahuje zdrojový text, politiku, locale, konfiguraci renderu, verzi Texy, verzi pluginu, epochu a formát cache. Při neshodě se HTML nikdy nepoužije.
+Otisk obsahuje zdrojový text, politiku, locale, konfiguraci renderu, verzi Texy, verzi pluginu, epochu, formát cache a **fingerprint vlastních syntaxí**. Při neshodě se HTML nikdy nepoužije.
+
+Vlastní syntaxe z `wp_texy_syntaxes` musí dodat stabilní verzi filtrem `wp_texy_syntaxes_fingerprint`; změna verze invaliduje cache. WP Texy! closures nehashuje.
 
 Invalidace:
 
@@ -306,9 +308,10 @@ Obsah příspěvků se nesmí automaticky mazat ani převádět.
 Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
-- PHPUnit unit: 112 testů / 219 tvrzení (`phpunit.xml`);
-- PHPUnit integrační: 5 testů / 13 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
+- PHPUnit unit: 120 testů / 229 tvrzení (`phpunit.xml`);
+- PHPUnit integrační: 6 testů / 20 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
+- integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;
 - testy REST endpointu nejsou součástí WP Texy! (endpoint patří konzumentovi/editoru).
 
 Integrační testy se spouští například:
@@ -328,7 +331,7 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - M3: snapshot politiky, cache s otiskem, nastavení, WP-CLI, REST detail.
 - M4: výňatky, RSS výňatek, komentáře, popisy termínů, typografie ve feedech.
 - M5: `wp_texy_config()`, `post_id` se snapshottem, filtr `wp_texy_policy` (jen zúžení), filtr `wp_texy_grants`, registr `wp_texy_syntaxes`.
-- M6: integrační testy proti reálnému WordPressu, GitHub Actions CI a release 0.1.0.
+- M6: integrační testy proti reálnému WordPressu, GitHub Actions CI (unit i integrační job) a release 0.1.0.
 
 ### Zbývá
 

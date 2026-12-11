@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Integration CI job: installs WordPress, activates the plugin and runs `phpunit-integration.xml`.
+
+### Changed
+
+- `wp_texy_config()` returns the effective post types including the `wp_texy_post_types` filter.
+- Cache fingerprint includes `wp_texy_syntaxes_fingerprint` so custom syntax changes invalidate cached HTML.
+
+### Fixed
+
+- `post_id` now always wins over `author_id`; a supplied author can no longer override the post author.
+- Empty tag/class/style arrays in a narrowed policy are treated as restrictive `false` instead of being rejected.
+- Architecture documentation no longer calls the implemented `wp_texy_grants` filter planned.
+
+### Security
+
+- Policy resolution for a post derives the author from the post only; a forged `author_id` is ignored.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
