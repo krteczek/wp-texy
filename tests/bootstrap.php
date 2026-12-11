@@ -88,6 +88,9 @@ final class WpTexyStubs
     /** @var list<string>  Hooky, ze kterých testovaný kód odstranil filtr. */
     public static array $removedFilters = [];
 
+    /** @var array<string, list<array{callback: mixed, priority: int, accepted: int}>> */
+    public static array $filters = [];
+
     public static int $wptexturizeCalls = 0;
 
     public static int $wpautopCalls = 0;
@@ -111,6 +114,7 @@ final class WpTexyStubs
         self::$nonceValid = true;
         self::$nonceActions = [];
         self::$removedFilters = [];
+        self::$filters = [];
         self::$wptexturizeCalls = 0;
         self::$wpautopCalls = 0;
     }
@@ -122,6 +126,11 @@ function add_action(string $hook_name, mixed $callback, int $priority = 10, int 
 
 function add_filter(string $hook_name, mixed $callback, int $priority = 10, int $accepted_args = 1): void
 {
+    WpTexyStubs::$filters[$hook_name][] = [
+        'callback' => $callback,
+        'priority' => $priority,
+        'accepted' => $accepted_args,
+    ];
 }
 
 function remove_filter(string $hook_name, mixed $callback, int $priority = 10): bool
@@ -146,6 +155,21 @@ function do_action(string $hook_name, mixed ...$args): void
 
 function apply_filters(string $hook_name, mixed $value, mixed ...$args): mixed
 {
+    $entries = WpTexyStubs::$filters[$hook_name] ?? [];
+
+    usort(
+        $entries,
+        static fn (array $a, array $b): int => $a['priority'] <=> $b['priority'],
+    );
+
+    foreach ($entries as $entry) {
+        $callArgs = array_merge(
+            [$value],
+            array_slice($args, 0, max(0, $entry['accepted'] - 1)),
+        );
+        $value = call_user_func_array($entry['callback'], $callArgs);
+    }
+
     return $value;
 }
 

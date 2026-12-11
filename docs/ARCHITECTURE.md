@@ -204,6 +204,7 @@ Veřejné API je určeno pro další pluginy a integrace.
 ```php
 wp_texy_policy( array $context = [] ): WpTexy\Policy
 wp_texy_render( string $source, array $context = [] ): string
+wp_texy_config( array $context = [] ): array
 ```
 
 Příklad:
@@ -218,25 +219,28 @@ $html = wp_texy_render(
 `$context` přijímá:
 
 - `author_id` – autor obsahu; bez něj se použije guest profil;
+- `post_id` – volitelné ID příspěvku; použije se jeho uložený snapshot politiky a autor;
 - `context` – `post` nebo `comment` pro výběr KSES whitelistu;
 - `locale` – locale pro typografii;
 - `render_config` – volitelná instance `WpTexy\RenderConfig`; bez ní se použije nastavení pluginu.
 
 API při chybě vrací escapovaný zdroj, nikdy surové HTML.
 
-### 7.1 Konfigurace pro editory (plánováno)
+### 7.1 Konfigurace pro editory
 
-WP Texy! nezná konkrétní editor. Pro editory poskytne generický payload:
+WP Texy! nezná konkrétní editor. Pro editory poskytuje generický payload:
 
 ```php
 wp_texy_config( array $context = [] ): array
 ```
 
-Payload obsahuje `api_version`, `profile_id`, `policy_version`, `allowedSyntax`, `locale` a `render_config`. Žádný klíč nesmí být specifický pro Texylu; konzument si je namapuje do svého UI.
+Payload obsahuje `api_version`, `profile_id`, `policy_version`, `is_texy`, `allowed_syntax`, `locale`, `render_config` a `post_types`. Žádný klíč nesmí být specifický pro Texylu; konzument si je namapuje do svého UI.
+
+`is_texy` je `true`/`false` při předaném `post_id`, jinak `null`. `allowed_syntax` je surová mapa politiky; klíč `*` znamená „vše kromě explicitně vypnutých“ (trusted profil).
 
 Plugin oznamuje dostupnost API akcí `wp_texy_loaded` a konstantou `WP_TEXY_API_VERSION`. Verze API je nezávislá na verzi pluginu.
 
-Filtr `wp_texy_policy` (povolit jen zúžení politiky) a registr `wp_texy_syntaxes` jsou plánované; dnes je politika dána profily a snapshottem.
+Filtr `wp_texy_policy` (jen zúžení) a `wp_texy_grants` jsou implementované; registr `wp_texy_syntaxes` je plánovaný (M5b).
 
 ## 8. Editory a veřejné API
 
@@ -300,7 +304,7 @@ Obsah příspěvků se nesmí automaticky mazat ani převádět.
 Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
-- PHPUnit: 99 testů / 197 tvrzení;
+- PHPUnit: 110 testů / 217 tvrzení;
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační testy s reálným WordPressem zatím chybí;
 - testy REST endpointu nejsou součástí WP Texy! (endpoint patří konzumentovi/editoru).
@@ -315,10 +319,11 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - M2: render API, `_wp_texy`, `the_content`, vypnutí editorů, metabox.
 - M3: snapshot politiky, cache s otiskem, nastavení, WP-CLI, REST detail.
 - M4: výňatky, RSS výňatek, komentáře, popisy termínů, typografie ve feedech.
+- M5: `wp_texy_config()`, `post_id` se snapshottem, filtr `wp_texy_policy` (jen zúžení), filtr `wp_texy_grants`.
 
 ### Zbývá
 
-- **M5** – veřejné konfigurační API pro editory: `wp_texy_config()`, filtr `wp_texy_policy` (jen zúžení), filtr `wp_texy_grants`, registr `wp_texy_syntaxes`.
+- **M5b** – registr `wp_texy_syntaxes` pro vlastní serverové syntaxe.
 - **M6** – integrační testy s WordPressem, CI, release.
 - rozhodnutí: výchozí Texy post typy vs. Gutenberg, odebrání typu a `_wp_texy`, snapshot vs. změna práv;
 - druhý `wp_kses` pro guest/author jako defense-in-depth.
@@ -332,7 +337,7 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - **Druhý `wp_kses`** pro guest/author dnes chybí; spoléháme na Texy HTML a URL politiku.
 - **Komentáře a termíny** jsou ve výchozím stavu vypnuté a používají guest profil.
 - **REST náhled** patří konzumentovi/editoru; WP Texy! dodává jen render API a konfiguraci.
-- **Filtry `wp_texy_policy` a `wp_texy_grants`** nejsou implementované; politika je dána profily a snapshottem.
+- **Filtry `wp_texy_policy` a `wp_texy_grants`** jsou implementované; politika se smí jen zúžit a URL vzory musí zůstat stejné.
 - **WP Texy! nezná žádný editor**; veškerá integrace jde přes `wp_texy_*` API a žádný hook nesmí být pojmenovaný podle editoru.
 
 ## 15. Konvence

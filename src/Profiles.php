@@ -119,11 +119,12 @@ final class Profiles
     {
         $userId ??= 0;
         $profile = self::profileId($userId);
+        $syntax = self::syntaxMap();
 
         if ($profile === self::TRUSTED) {
             return new Policy(
                 self::TRUSTED,
-                self::SYNTAX[self::TRUSTED],
+                $syntax[self::TRUSTED] ?? [],
                 allowedTags: true,
                 allowedClasses: true,
                 allowedStyles: true,
@@ -135,13 +136,52 @@ final class Profiles
         if ($profile === self::AUTHOR) {
             return new Policy(
                 self::AUTHOR,
-                self::SYNTAX[self::AUTHOR],
+                $syntax[self::AUTHOR] ?? [],
                 allowedTags: (new WpToTexyConfigTranslator())->allowedTagsFor($context, $userId),
                 version: self::VERSION,
             );
         }
 
-        return new Policy(self::GUEST, self::SYNTAX[self::GUEST], allowedTags: false, version: self::VERSION);
+        return new Policy(self::GUEST, $syntax[self::GUEST] ?? [], allowedTags: false, version: self::VERSION);
+    }
+
+    /**
+     * Mapa syntaxí s možností rozšíření filtrem `wp_texy_grants`.
+     * Neplatné položky se zahazují; prázdný výsledek se vrací k výchozímu.
+     *
+     * @return array<string, array<string, bool>>
+     */
+    private static function syntaxMap(): array
+    {
+        if (!function_exists('apply_filters')) {
+            return self::SYNTAX;
+        }
+
+        $filtered = apply_filters('wp_texy_grants', self::SYNTAX);
+
+        if (!is_array($filtered)) {
+            return self::SYNTAX;
+        }
+
+        $grants = [];
+
+        foreach ($filtered as $profile => $syntaxes) {
+            if (!is_string($profile) || !is_array($syntaxes)) {
+                continue;
+            }
+
+            $clean = [];
+
+            foreach ($syntaxes as $name => $enabled) {
+                if (is_string($name) && is_bool($enabled)) {
+                    $clean[$name] = $enabled;
+                }
+            }
+
+            $grants[$profile] = $clean;
+        }
+
+        return $grants === [] ? self::SYNTAX : $grants;
     }
 
     /** O jaký profil jde? Fail closed: neznámý uživatel = host. */

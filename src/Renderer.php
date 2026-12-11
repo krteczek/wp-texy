@@ -29,6 +29,16 @@ final class Renderer
     /** Výchozí délka textového výpisu ve slovech. */
     public const EXCERPT_WORDS = 55;
 
+    /**
+     * @param list<callable(Texy): void> $syntaxRegistrars
+     *        Registrátoři vlastních syntaxí; aplikují se před politikou,
+     *        takže jejich syntaxe musí politika výslovně povolit.
+     */
+    public function __construct(
+        private readonly array $syntaxRegistrars = [],
+    ) {
+    }
+
     public function render(
         string $source,
         Policy $policy,
@@ -99,6 +109,13 @@ final class Renderer
         $texy->config->headingTop = $config->headingTop;
         $texy->config->typography = $config->typography;
         $texy->config->hyphenation = $config->hyphenation;
+
+        // Vlastní syntaxe musí být zaregistrované před aplikací politiky;
+        // politika je pak může jen povolit nebo zakázat.
+        foreach ($this->syntaxRegistrars as $registrar) {
+            $registrar($texy);
+        }
+
         $policy->applyTo($texy);
 
         return $texy;

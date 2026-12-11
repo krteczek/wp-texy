@@ -67,6 +67,55 @@ final class PolicyTest extends TestCase
     }
 
     #[Test]
+    public function narrowerPolicyIsSubsetOfBase(): void
+    {
+        $base = new Policy(
+            'author',
+            ['table' => true, 'phrase/strong' => true],
+            allowedTags: ['p' => true, 'strong' => ['class']],
+            allowedClasses: ['highlight'],
+            allowedStyles: ['color'],
+        );
+        $narrow = new Policy(
+            'author',
+            ['phrase/strong' => true],
+            allowedTags: ['p' => true],
+            allowedClasses: [],
+            allowedStyles: [],
+        );
+
+        self::assertTrue($narrow->isSubsetOf($base));
+        self::assertFalse($base->isSubsetOf($narrow));
+    }
+
+    #[Test]
+    public function broaderTagsAreNotSubset(): void
+    {
+        $base = new Policy('author', ['table' => true], ['p' => true]);
+        $broad = new Policy('author', ['table' => true], ['p' => true, 'script' => true]);
+
+        self::assertFalse($broad->isSubsetOf($base));
+    }
+
+    #[Test]
+    public function changedUrlSchemesAreNotSubset(): void
+    {
+        $base = new Policy('author', ['table' => true], false);
+        $candidate = new Policy('author', ['table' => true], false, linkSchemes: '~https?:~A');
+
+        self::assertFalse($candidate->isSubsetOf($base));
+    }
+
+    #[Test]
+    public function wildcardCannotReenableExplicitlyDisabledSyntax(): void
+    {
+        $base = new Policy('trusted', ['*' => true, 'script' => false], true);
+        $candidate = new Policy('trusted', ['*' => true], true);
+
+        self::assertFalse($candidate->isSubsetOf($base));
+    }
+
+    #[Test]
     public function fingerprintIsStableRegardlessOfKeyOrder(): void
     {
         $first = new Policy(

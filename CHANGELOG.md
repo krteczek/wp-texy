@@ -13,12 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Render category and tag descriptions as Texy when the new `terms` setting is enabled (`term_description`, guest profile).
 - Apply Texy to `the_excerpt_rss`, so RSS excerpts no longer leak Texy syntax.
 - New settings `comments` and `terms` (both off by default) on the WP Texy! settings page.
+- `wp_texy_config()` for generic editor configuration (allowed syntax, locale, render settings, post types).
+- `post_id` context for `wp_texy_policy()`, `wp_texy_render()` and `wp_texy_config()`; the stored policy snapshot is used when available.
+- `wp_texy_policy` filter (narrowing only) and `wp_texy_grants` filter for the profile syntax map.
 
 ### Changed
 
 - Feeds now remove `wpautop`/`wptexturize` for the whole feed request; non-Texy feed content gets the same typography manually.
 - `docs/ARCHITECTURE.md` is now the single architecture document; `docs/ARCHITECTURE-AUDIT.md` was merged into it and removed.
 - `CHANGELOG.md` follows Keep a Changelog 1.1.0 and uses an `Unreleased` section for upcoming work.
+
+### Security
+
+- A `wp_texy_policy` filter can only narrow the policy; broadening attempts are rejected.
 
 ## [0.0.3] - 2026-12-11
 

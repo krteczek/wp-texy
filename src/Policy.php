@@ -87,6 +87,130 @@ final class Policy
     }
 
     /**
+     * Je tato politika stejně nebo více omezující než $other?
+     *
+     * Slouží k validaci filtru `wp_texy_policy`: filtr smí politiku jen
+     * zúžit, nikdy rozšířit. URL vzory musí zůstat stejné, protože jejich
+     * vzájemnou šíři nelze spolehlivě porovnat.
+     */
+    public function isSubsetOf(self $other): bool
+    {
+        foreach ($this->allowedSyntax as $name => $enabled) {
+            if ($enabled !== true) {
+                continue;
+            }
+
+            if ($name === '*') {
+                if (($other->allowedSyntax['*'] ?? false) !== true) {
+                    return false;
+                }
+
+                // Wildcard nesmí znovu zapnout syntaxi, kterou other explicitně vypíná.
+                foreach ($other->allowedSyntax as $otherName => $otherEnabled) {
+                    if ($otherName !== '*' && $otherEnabled === false && $this->syntaxEnabled($otherName)) {
+                        return false;
+                    }
+                }
+
+                continue;
+            }
+
+            if (!$other->syntaxEnabled($name)) {
+                return false;
+            }
+        }
+
+        if (!$this->tagsAreSubsetOf($other)) {
+            return false;
+        }
+
+        if (!$this->listIsSubsetOf($this->allowedClasses, $other->allowedClasses)) {
+            return false;
+        }
+
+        if (!$this->listIsSubsetOf($this->allowedStyles, $other->allowedStyles)) {
+            return false;
+        }
+
+        return $this->linkSchemes === $other->linkSchemes
+            && $this->imageSchemes === $other->imageSchemes;
+    }
+
+    private function tagsAreSubsetOf(self $other): bool
+    {
+        if ($this->allowedTags === false) {
+            return true;
+        }
+
+        if ($other->allowedTags === true) {
+            return true;
+        }
+
+        if ($this->allowedTags === true || !is_array($other->allowedTags)) {
+            return false;
+        }
+
+        foreach ($this->allowedTags as $tag => $attributes) {
+            if ($attributes === false) {
+                continue;
+            }
+
+            if (!array_key_exists($tag, $other->allowedTags)) {
+                return false;
+            }
+
+            $otherAttributes = $other->allowedTags[$tag];
+
+            if ($attributes === true) {
+                if ($otherAttributes !== true) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (!is_array($attributes) || !is_array($otherAttributes)) {
+                return false;
+            }
+
+            foreach ($attributes as $attribute) {
+                if (!is_string($attribute) || !in_array($attribute, $otherAttributes, true)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param bool|list<string> $candidate
+     * @param bool|list<string> $base
+     */
+    private function listIsSubsetOf(bool|array $candidate, bool|array $base): bool
+    {
+        if ($candidate === false) {
+            return true;
+        }
+
+        if ($base === true) {
+            return true;
+        }
+
+        if ($candidate === true || !is_array($base)) {
+            return false;
+        }
+
+        foreach ($candidate as $value) {
+            if (!is_string($value) || !in_array($value, $base, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Stabilní otisk politiky pro klíč cache. Nezávisí na pořadí klíčů.
      */
     public function fingerprint(): string

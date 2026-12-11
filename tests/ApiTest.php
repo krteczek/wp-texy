@@ -1,0 +1,138 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WpTexy\Tests;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use WpTexy\Policy;
+use WpTexy\PolicyStore;
+use WpTexy\PostMeta;
+use WpTexy\Profiles;
+use WpTexy\Settings;
+
+/**
+ * Veřejné API: politika, snapshot příspěvku, konfigurace a filtry.
+ */
+final class ApiTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        \WpTexyStubs::reset();
+        \WpTexyStubs::$caps = [
+            1 => ['edit_posts'],
+            2 => ['unfiltered_html', 'edit_posts'],
+        ];
+        \WpTexyStubs::$kses = [
+            'post' => ['p' => true],
+        ];
+    }
+
+    private function post(int $id = 10, int $authorId = 1, bool $isTexy = true): \WP_Post
+    {
+        $post = new \WP_Post();
+        $post->ID = $id;
+        $post->post_author = $authorId;
+        \WpTexyStubs::$post = $post;
+
+        PostMeta::set($id, $isTexy);
+
+        return $post;
+    }
+
+    #[Test]
+    public function policyUsesStoredSnapshotForPost(): void
+    {
+        $this->post(10, 2);
+        PolicyStore::store(10, new Policy('guest', ['phrase/strong' => true], false));
+
+        $policy = \wp_texy_policy(['post_id' => 10, 'author_id' => 2]);
+
+        self::assertSame('guest', $policy->id);
+    }
+
+    #[Test]
+    public function policyDerivesAuthorFromPost(): void
+    {
+        $this->post(10, 1);
+
+        $policy = \wp_texy_policy(['post_id' => 10]);
+
+        self::assertSame(Profiles::AUTHOR, $policy->id);
+    }
+
+    #[Test]
+    public function configContainsGenericEditorData(): void
+    {
+        $this->post(10, 1);
+        \WpTexyStubs::$options[Settings::OPTION] = ['heading_top' => 4];
+
+        $config = \wp_texy_config(['post_id' => 10, 'locale' => 'cs_CZ']);
+
+        self::assertSame(1, $config['api_version']);
+        self::assertSame(Profiles::AUTHOR, $config['profile_id']);
+        self::assertSame(4, $config['render_config']['heading_top']);
+        self::assertSame('cs_CZ', $config['locale']);
+        self::assertTrue($config['is_texy']);
+        self::assertIsArray($config['allowed_syntax']);
+        self::assertSame(['post'], $config['post_types']);
+    }
+
+    #[Test]
+    public function policyFilterCanOnlyNarrow(): void
+    {
+        add_filter('wp_texy_policy', static function (Policy $policy): Policy {
+            return new Policy(
+                $policy->id,
+                ['phrase/strong' => true],
+                allowedTags: false,
+                version: $policy->version,
+            );
+        });
+
+        $policy = \wp_texy_policy(['author_id' => 1]);
+
+        self::assertTrue($policy->syntaxEnabled('phrase/strong'));
+        self::assertFalse($policy->syntaxEnabled('table'));
+    }
+
+    #[Test]
+    public function policyFilterCannotBroaden(): void
+    {
+        add_filter('wp_texy_policy', static function (): Policy {
+            return new Policy('guest', ['*' => true], allowedTags: true);
+        });
+
+        $policy = \wp_texy_policy(['author_id' => 1]);
+
+        self::assertSame(Profiles::AUTHOR, $policy->id);
+        self::assertFalse($policy->syntaxEnabled('*'));
+    }
+
+    #[Test]
+    public function grantsFilterCanExtendProfileSyntax(): void
+    {
+        add_filter('wp_texy_grants', static function (array $grants): array {
+            $grants[Profiles::GUEST]['table'] = true;
+
+            return $grants;
+        });
+
+        $policy = Profiles::forUser(0);
+
+        self::assertTrue($policy->syntaxEnabled('table'));
+    }
+
+    #[Test]
+    public function renderUsesSnapshotForPost(): void
+    {
+        $this->post(10, 2);
+        PolicyStore::store(10, new Policy('guest', ['phrase/strong' => true], false));
+
+        $source = "| A | B\n|---|---\n| 1 | 2";
+        $html = \wp_texy_render($source, ['post_id' => 10, 'author_id' => 2]);
+
+        self::assertStringNotContainsString('<table', $html);
+    }
+}

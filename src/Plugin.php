@@ -539,8 +539,10 @@ final class Plugin
 
     private function policyForPost(\WP_Post $post): Policy
     {
-        return PolicyStore::forPost($post->ID)
-            ?? wp_texy_policy(['author_id' => (int) $post->post_author]);
+        return wp_texy_policy([
+            'post_id' => $post->ID,
+            'author_id' => (int) $post->post_author,
+        ]);
     }
 
     /**

@@ -3,19 +3,77 @@
 declare(strict_types=1);
 
 use WpTexy\Policy;
+use WpTexy\PolicyStore;
+use WpTexy\PostMeta;
 use WpTexy\Profiles;
 use WpTexy\RenderConfig;
 use WpTexy\Renderer;
 use WpTexy\Settings;
+
+if (!function_exists('_wp_texy_apply_policy_filter')) {
+    /**
+     * Filtr `wp_texy_policy` smí politiku jen zúžit.
+     *
+     * @param array<string, mixed> $context
+     */
+    function _wp_texy_apply_policy_filter(Policy $policy, array $context): Policy
+    {
+        if (!function_exists('apply_filters')) {
+            return $policy;
+        }
+
+        $filtered = apply_filters('wp_texy_policy', $policy, $context);
+
+        if ($filtered instanceof Policy && $filtered->isSubsetOf($policy)) {
+            return $filtered;
+        }
+
+        if ($filtered !== $policy && defined('WP_DEBUG') && WP_DEBUG) {
+            error_log('WP Texy!: filtr wp_texy_policy se pokusil politiku rozšířit; vrácena původní politika.');
+        }
+
+        return $policy;
+    }
+}
+
+if (!function_exists('_wp_texy_syntax_registrars')) {
+    /**
+     * Vlastní serverové syntaxe z filtru `wp_texy_syntaxes`.
+     *
+     * @return list<callable>
+     */
+    function _wp_texy_syntax_registrars(): array
+    {
+        if (!function_exists('apply_filters')) {
+            return [];
+        }
+
+        $registrars = apply_filters('wp_texy_syntaxes', []);
+
+        if (!is_array($registrars)) {
+            return [];
+        }
+
+        $valid = [];
+
+        foreach ($registrars as $registrar) {
+            if (is_callable($registrar)) {
+                $valid[] = $registrar;
+            }
+        }
+
+        return $valid;
+    }
+}
 
 if (!function_exists('wp_texy_policy')) {
     /**
      * Vrátí bezpečnostní politiku pro daný kontext.
      *
      * Politika se odvozuje od autora obsahu, nikdy od návštěvníka.
-     * Bez uvedeného autora se použije nejpřísnější profil hosta.
+     * S `post_id` se použije uložený snapshot příspěvku; bez něj profil autora.
      *
-     * @param array<string, mixed> $context
+     * @param array<string, mixed> $context author_id, post_id, context
      */
     function wp_texy_policy(array $context = []): Policy
     {
@@ -23,11 +81,31 @@ if (!function_exists('wp_texy_policy')) {
             ? $context['author_id']
             : 0;
 
+        $postId = isset($context['post_id']) && is_int($context['post_id'])
+            ? $context['post_id']
+            : 0;
+
         $contextName = isset($context['context']) && is_string($context['context'])
             ? $context['context']
             : 'post';
 
-        return Profiles::forUser($authorId, $contextName);
+        if ($postId > 0 && function_exists('get_post_meta')) {
+            $stored = PolicyStore::forPost($postId);
+
+            if ($stored !== null) {
+                return _wp_texy_apply_policy_filter($stored, $context);
+            }
+        }
+
+        if ($authorId <= 0 && $postId > 0 && function_exists('get_post')) {
+            $post = get_post($postId);
+
+            if ($post instanceof \WP_Post) {
+                $authorId = (int) $post->post_author;
+            }
+        }
+
+        return _wp_texy_apply_policy_filter(Profiles::forUser($authorId, $contextName), $context);
     }
 }
 
@@ -38,7 +116,7 @@ if (!function_exists('wp_texy_render')) {
      * Při jakékoli chybě se vrací escapovaný zdroj, nikdy surové HTML.
      * Chybu zaloguje jen při zapnutém WP_DEBUG.
      *
-     * @param array<string, mixed> $context author_id, context, locale, render_config
+     * @param array<string, mixed> $context author_id, post_id, context, locale, render_config
      */
     function wp_texy_render(string $source, array $context = []): string
     {
@@ -53,7 +131,7 @@ if (!function_exists('wp_texy_render')) {
                 ? $context['render_config']
                 : (function_exists('get_option') ? (new Settings())->renderConfig() : null);
 
-            return (new Renderer())->render($source, $policy, $locale, $config);
+            return (new Renderer(_wp_texy_syntax_registrars()))->render($source, $policy, $locale, $config);
         } catch (Throwable $error) {
             if (defined('WP_DEBUG') && WP_DEBUG) {
                 error_log(sprintf(
@@ -65,5 +143,50 @@ if (!function_exists('wp_texy_render')) {
 
             return Renderer::fallback($source);
         }
+    }
+}
+
+if (!function_exists('wp_texy_config')) {
+    /**
+     * Konfigurace pro editory. WP Texy! nezná konkrétní editor; vrací jen
+     * obecná data, která si konzument namapuje do svého UI.
+     *
+     * @param array<string, mixed> $context author_id, post_id, context, locale, render_config
+     * @return array<string, mixed>
+     */
+    function wp_texy_config(array $context = []): array
+    {
+        $policy = wp_texy_policy($context);
+
+        $postId = isset($context['post_id']) && is_int($context['post_id'])
+            ? $context['post_id']
+            : 0;
+
+        $locale = isset($context['locale']) && is_string($context['locale'])
+            ? $context['locale']
+            : (function_exists('get_locale') ? (string) get_locale() : Renderer::DEFAULT_LOCALE);
+
+        $renderConfig = isset($context['render_config']) && $context['render_config'] instanceof RenderConfig
+            ? $context['render_config']
+            : (function_exists('get_option') ? (new Settings())->renderConfig() : new RenderConfig());
+
+        $isTexy = $postId > 0 && function_exists('get_post_meta')
+            ? PostMeta::isTexy($postId)
+            : null;
+
+        return [
+            'api_version' => defined('WP_TEXY_API_VERSION') ? WP_TEXY_API_VERSION : 1,
+            'profile_id' => $policy->id,
+            'policy_version' => $policy->version,
+            'is_texy' => $isTexy,
+            'allowed_syntax' => $policy->allowedSyntax,
+            'locale' => $locale,
+            'render_config' => [
+                'heading_top' => $renderConfig->headingTop,
+                'typography' => $renderConfig->typography,
+                'hyphenation' => $renderConfig->hyphenation,
+            ],
+            'post_types' => function_exists('get_option') ? (new Settings())->postTypes() : [],
+        ];
     }
 }
