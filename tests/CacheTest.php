@@ -93,4 +93,14 @@ final class CacheTest extends TestCase
 
         self::assertNull($this->cache->get(7, $fingerprint));
     }
+
+    #[Test]
+    public function storedHtmlKeepsBackslashes(): void
+    {
+        $html = '<pre><code>C:\Users\foo \d+</code></pre>';
+
+        $this->cache->put(7, 'otisk', $html);
+
+        self::assertSame($html, $this->cache->get(7, 'otisk'));
+    }
 }

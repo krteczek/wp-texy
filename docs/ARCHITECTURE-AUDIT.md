@@ -394,4 +394,24 @@ Testy: **71 testů / 149 tvrzení**, PHPStan level 8 bez chyb.
 - Politika se přehodnocuje při každém uložení; pokud autor ztratí práva, obsah
   se při dalším uložení zpřísní. Bez uložení zůstává snapshot beze změny.
 
+### Opravy po review (2026-12-11)
+
+- `filterContent()` a `filterExcerpt()` respektují `post_password_required()`
+  a pracují s `$content` (rozdělení na `<!--more-->`/`<!--nextpage-->`), takže
+  neuniká obsah chráněný heslem.
+- `Cache::put()` ukládá HTML přes `wp_slash()`; `update_post_meta()` hodnotu
+  unslashuje, takže bez toho mizely backslashe v ukázkách kódu.
+- `requestMarksTexy()` ověřuje `post_ID`, typ příspěvku a `edit_post`; nonce je
+  vázaný na konkrétní příspěvek (`wp_texy_save_{ID}`), takže KSES nelze vypnout
+  u jiného typu obsahu.
+- `ensurePolicy()` doplňuje cache i při nezměněné politice; `wp texy cache rebuild`
+  a tlačítko v administraci cache skutečně přebudují.
+- `disableTypographyFilters()` dopočítá typografii pro ostatní obsah na stránce;
+  archivní/excerpt cesty jdou přes `renderExcerptSafely()` a `Renderer::escape()`
+  používá `ENT_SUBSTITUTE`.
+- Cache má `FORMAT = 2`, takže se staré otisky po opravě ukládání nepoužijí.
+
+Testy: **89 testů / 179 tvrzení**, PHPStan level 8 bez chyb. Úrovně 9 a 10
+neprocházejí (WordPress API vrací `mixed`), konfigurace proto zůstává na 8.
+
 

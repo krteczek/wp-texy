@@ -146,6 +146,21 @@ function get_post_meta(int $post_id, string $key = '', bool $single = false): mi
     return '';
 }
 
+function post_password_required(mixed $post = null): bool
+{
+    return false;
+}
+
+function wptexturize(string $text, bool $reset = false): string
+{
+    return '';
+}
+
+function wpautop(string $text, bool $br = true): string
+{
+    return '';
+}
+
 /**
  * @phpstan-impure
  */
@@ -246,6 +261,11 @@ function get_posts(array $args = []): array
 function wp_json_encode(mixed $value, int $flags = 0, int $depth = 512): string|false
 {
     return $depth > 0 ? '' : false;
+}
+
+function wp_slash(mixed $value): mixed
+{
+    return $value;
 }
 
 function wp_unslash(mixed $value): mixed

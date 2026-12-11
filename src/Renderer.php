@@ -135,6 +135,8 @@ final class Renderer
 
     private static function escape(string $value): string
     {
-        return htmlspecialchars($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        // ENT_SUBSTITUTE: nevalidní UTF-8 se nahradí znakem U+FFFD místo
+        // toho, aby htmlspecialchars() vrátil prázdný řetězec a obsah ztratil.
+        return htmlspecialchars($value, ENT_QUOTES | ENT_HTML5 | ENT_SUBSTITUTE, 'UTF-8');
     }
 }

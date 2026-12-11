@@ -37,6 +37,12 @@ final class Plugin
 
     private Renderer $renderer;
 
+    /**
+     * Byly kvůli Texy příspěvku na stránce odpojeny wpautop/wptexturize?
+     * Ostatní obsah na stejné stránce je pak musí dostat ručně.
+     */
+    private bool $typographyFiltersRemoved = false;
+
     private function __construct()
     {
         $this->settings = new Settings();
@@ -88,7 +94,7 @@ final class Plugin
         add_filter('rest_pre_dispatch', [$this, 'restDisableTypography'], 10, 3);
 
         if (is_admin()) {
-            (new SettingsPage($this->settings, $this->cache))->register();
+            (new SettingsPage($this, $this->settings, $this->cache))->register();
         }
 
         if (defined('WP_CLI') && WP_CLI) {
@@ -149,23 +155,34 @@ final class Plugin
         $post = get_post();
 
         if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
+            return $this->applyTypographyIfRemoved($content);
+        }
+
+        // U heslem chráněného příspěvku WordPress posílá do filtru formulář,
+        // nikdy ne zdroj. Ten se nesmí přepsat renderem, jinak by obsah unikl.
+        if (post_password_required($post)) {
             return $content;
         }
 
-        $source = $post->post_content;
         $locale = $this->locale();
         $config = $this->settings->renderConfig();
         $policy = $this->policyForPost($post);
 
         if ($this->isArchiveView()) {
-            return $this->renderer->excerpt(
-                $source,
+            // Výpis se dělá z celého zdroje, ne z teaseru, který WordPress
+            // už doplnil odkazem „pokračovat ve čtení“.
+            return $this->renderExcerptSafely(
+                $post->post_content,
                 $policy,
                 $locale,
                 (int) $this->settings->get('excerpt_words'),
                 $config,
             );
         }
+
+        // `$content` už prošel rozdělením na <!--more--> a <!--nextpage-->.
+        // Renderování `$post->post_content` by obojí zahodilo.
+        $source = $content;
 
         $fingerprint = $this->cache->fingerprint($source, $policy, $locale, $config);
         $cached = $this->cache->get($post->ID, $fingerprint);
@@ -191,13 +208,17 @@ final class Plugin
             return $excerpt;
         }
 
+        if (post_password_required($post)) {
+            return $excerpt;
+        }
+
         $source = trim($post->post_excerpt);
 
         if ($source === '') {
             return $excerpt;
         }
 
-        return $this->renderer->excerpt(
+        return $this->renderExcerptSafely(
             $source,
             $this->policyForPost($post),
             $this->locale(),
@@ -254,9 +275,9 @@ final class Plugin
     /**
      * Odstraní typografické filtry, které by Texy výstup přeformátovaly.
      *
-     * Odstraňuje se před během `the_content` (na `wp`), protože odebrání
-     * filtru uprostřed řetězu WordPress nebere v potaz. Platí jen pro
-     * požadavek, který zobrazuje Texy příspěvek; na konci se obnoví.
+     * Odstraňuje se před během `the_content` (na `wp`). Ostatní obsah na
+     * stejné stránce dostane stejné zpracování ručně, aby nepřišel o odstavce.
+     * Na konci požadavku se filtry obnoví.
      */
     public function disableTypographyFilters(): void
     {
@@ -270,8 +291,9 @@ final class Plugin
             return;
         }
 
-        remove_filter('the_content', 'wpautop', 10);
-        remove_filter('the_content', 'wptexturize', 10);
+        $removed = remove_filter('the_content', 'wpautop', 10);
+        $removed = remove_filter('the_content', 'wptexturize', 10) || $removed;
+        $this->typographyFiltersRemoved = $removed;
 
         add_action('shutdown', [$this, 'restoreTypographyFilters']);
     }
@@ -298,8 +320,9 @@ final class Plugin
             return $result;
         }
 
-        remove_filter('the_content', 'wpautop', 10);
-        remove_filter('the_content', 'wptexturize', 10);
+        $removed = remove_filter('the_content', 'wpautop', 10);
+        $removed = remove_filter('the_content', 'wptexturize', 10) || $removed;
+        $this->typographyFiltersRemoved = $removed;
 
         add_action('shutdown', [$this, 'restoreTypographyFilters']);
 
@@ -311,6 +334,8 @@ final class Plugin
      */
     public function restoreTypographyFilters(): void
     {
+        $this->typographyFiltersRemoved = false;
+
         if (!has_filter('the_content', 'wpautop')) {
             add_filter('the_content', 'wpautop', 10);
         }
@@ -350,7 +375,7 @@ final class Plugin
 
     public function renderMetaBox(\WP_Post $post): void
     {
-        wp_nonce_field('wp_texy_save', 'wp_texy_nonce');
+        wp_nonce_field('wp_texy_save_' . $post->ID, 'wp_texy_nonce');
 
         $isNew = $post->post_status === 'auto-draft';
         $checked = $isNew || PostMeta::isTexy($post->ID);
@@ -380,7 +405,7 @@ final class Plugin
             ? $_POST['wp_texy_nonce']
             : '';
 
-        if ($nonce === '' || wp_verify_nonce($nonce, 'wp_texy_save') === false) {
+        if ($nonce === '' || wp_verify_nonce($nonce, 'wp_texy_save_' . $postId) === false) {
             return;
         }
 
@@ -413,25 +438,31 @@ final class Plugin
             return;
         }
 
-        $policy = wp_texy_policy(['author_id' => (int) $post->post_author]);
-        $stored = PolicyStore::forPost($postId);
-
-        if ($stored !== null && $stored->fingerprint() === $policy->fingerprint()) {
-            return;
-        }
-
-        PolicyStore::store($postId, $policy);
-
         $locale = $this->locale();
         $config = $this->settings->renderConfig();
         $source = $post->post_content;
-        $html = $this->renderSafely($source, $policy, $locale, $config);
 
-        $this->cache->put(
-            $postId,
-            $this->cache->fingerprint($source, $policy, $locale, $config),
-            $html,
-        );
+        $current = wp_texy_policy(['author_id' => (int) $post->post_author]);
+        $stored = PolicyStore::forPost($postId);
+        $policy = $current;
+
+        if ($stored !== null && $stored->fingerprint() === $current->fingerprint()) {
+            // Definice politiky se nezměnila, u příspěvku zůstává jeho snapshot.
+            $policy = $stored;
+        } else {
+            PolicyStore::store($postId, $policy);
+        }
+
+        $fingerprint = $this->cache->fingerprint($source, $policy, $locale, $config);
+
+        if ($this->cache->get($postId, $fingerprint) !== null) {
+            return;
+        }
+
+        // Cache se doplní i tehdy, když se politika nezměnila. Bez toho by
+        // `wp texy cache rebuild` po flushi nic nepřegeneroval.
+        $html = $this->renderSafely($source, $policy, $locale, $config);
+        $this->cache->put($postId, $fingerprint, $html);
     }
 
     /**
@@ -442,6 +473,7 @@ final class Plugin
         $count = 0;
 
         foreach ($this->cache->texyPostIds() as $postId) {
+            $this->cache->forget($postId);
             $this->ensurePolicy($postId);
             $count++;
         }
@@ -470,16 +502,53 @@ final class Plugin
         try {
             return $this->renderer->render($source, $policy, $locale, $config);
         } catch (Throwable $error) {
-            if (defined('WP_DEBUG') && WP_DEBUG) {
-                error_log(sprintf(
-                    'WP Texy!: render selhal (%s): %s',
-                    $error::class,
-                    $error->getMessage(),
-                ));
-            }
+            $this->logRenderError($error);
 
             return Renderer::fallback($source);
         }
+    }
+
+    private function renderExcerptSafely(string $source, Policy $policy, string $locale, int $words, RenderConfig $config): string
+    {
+        try {
+            return $this->renderer->excerpt($source, $policy, $locale, $words, $config);
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+
+            return Renderer::fallback($source);
+        }
+    }
+
+    private function logRenderError(Throwable $error): void
+    {
+        if (defined('WP_DEBUG') && WP_DEBUG) {
+            error_log(sprintf(
+                'WP Texy!: render selhal (%s): %s',
+                $error::class,
+                $error->getMessage(),
+            ));
+        }
+    }
+
+    /**
+     * Když jsou kvůli Texy příspěvku odpojené typografické filtry, musí
+     * ostatní obsah na stránce dostat stejné zpracování ručně.
+     */
+    private function applyTypographyIfRemoved(string $content): string
+    {
+        if (!$this->typographyFiltersRemoved) {
+            return $content;
+        }
+
+        if (function_exists('wptexturize')) {
+            $content = wptexturize($content);
+        }
+
+        if (function_exists('wpautop')) {
+            $content = wpautop($content);
+        }
+
+        return $content;
     }
 
     private function requestMarksTexy(): bool
@@ -488,11 +557,29 @@ final class Plugin
             return false;
         }
 
+        $postId = isset($_POST['post_ID']) && is_string($_POST['post_ID'])
+            ? (int) $_POST['post_ID']
+            : 0;
+
+        // Nonce je vázaný na konkrétní příspěvek; bez ID jej nelze ověřit.
+        if ($postId <= 0 || !current_user_can('edit_post', $postId)) {
+            return false;
+        }
+
+        $post = get_post($postId);
+
+        if (
+            !$post instanceof \WP_Post
+            || !in_array($post->post_type, $this->texyPostTypes(), true)
+        ) {
+            return false;
+        }
+
         $nonce = isset($_POST['wp_texy_nonce']) && is_string($_POST['wp_texy_nonce'])
             ? $_POST['wp_texy_nonce']
             : '';
 
-        return $nonce !== '' && wp_verify_nonce($nonce, 'wp_texy_save') !== false;
+        return $nonce !== '' && wp_verify_nonce($nonce, 'wp_texy_save_' . $postId) !== false;
     }
 
     private function isArchiveView(): bool

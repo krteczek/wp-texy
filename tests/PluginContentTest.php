@@ -1,0 +1,131 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WpTexy\Tests;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use WpTexy\Plugin;
+use WpTexy\Policy;
+use WpTexy\PolicyStore;
+use WpTexy\PostMeta;
+use WpTexy\RenderConfig;
+
+/**
+ * Chování WordPress filtrů, které rozhoduje o bezpečnosti výstupu.
+ */
+final class PluginContentTest extends TestCase
+{
+    private Plugin $plugin;
+
+    protected function setUp(): void
+    {
+        \WpTexyStubs::reset();
+        \WpTexyStubs::$caps = [
+            1 => ['edit_posts'],
+        ];
+        $this->plugin = Plugin::instance();
+        $_POST = [];
+    }
+
+    protected function tearDown(): void
+    {
+        $this->plugin->restoreTypographyFilters();
+        $_POST = [];
+        \WpTexyStubs::reset();
+    }
+
+    private function texyPost(int $id = 10): \WP_Post
+    {
+        $post = new \WP_Post();
+        $post->ID = $id;
+        $post->post_author = 1;
+        $post->post_content = 'Prvni odstavec.';
+        \WpTexyStubs::$post = $post;
+
+        PostMeta::set($id, true);
+
+        return $post;
+    }
+
+    #[Test]
+    public function passwordProtectedContentIsNotRendered(): void
+    {
+        $post = $this->texyPost();
+        $post->post_excerpt = 'Tajny vypis';
+        \WpTexyStubs::$passwordRequired = true;
+
+        $form = '<form class="post-password-form" action="/wp-pass.php">Heslo</form>';
+        $placeholder = 'There is no excerpt because this is a protected post.';
+
+        self::assertSame($form, $this->plugin->filterContent($form));
+        self::assertSame($placeholder, $this->plugin->filterExcerpt($placeholder));
+    }
+
+    #[Test]
+    public function contentArgumentIsRenderedInsteadOfWholePost(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "Prvni odstavec.\n\n<!--more-->\n\nDruhy odstavec.";
+
+        $html = $this->plugin->filterContent("Prvni odstavec.\n");
+
+        self::assertStringContainsString('Prvni odstavec', $html);
+        self::assertStringNotContainsString('Druhy odstavec', $html);
+    }
+
+    #[Test]
+    public function archiveExcerptFailsSafely(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "\xFF";
+        \WpTexyStubs::$isArchive = true;
+
+        $html = $this->plugin->filterContent('bezpecny obsah');
+
+        self::assertStringContainsString('wp-texy-fallback', $html);
+        self::assertStringNotContainsString('<script>', $html);
+    }
+
+    #[Test]
+    public function rebuildWarmsCacheEvenWhenPolicyIsUnchanged(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = 'Ahoj *svete*';
+        \WpTexyStubs::$postIds = [10];
+
+        $this->plugin->ensurePolicy(10);
+
+        $policy = PolicyStore::forPost(10);
+        self::assertInstanceOf(Policy::class, $policy);
+
+        $fingerprint = $this->plugin->cache()->fingerprint('Ahoj *svete*', $policy, 'cs_CZ', new RenderConfig());
+
+        self::assertNotNull($this->plugin->cache()->get(10, $fingerprint));
+
+        $this->plugin->cache()->forget(10);
+        self::assertNull($this->plugin->cache()->get(10, $fingerprint));
+
+        self::assertSame(1, $this->plugin->rebuildCache());
+        self::assertNotNull($this->plugin->cache()->get(10, $fingerprint));
+    }
+
+    #[Test]
+    public function nonTexyContentKeepsTypographyWhenFiltersAreRemoved(): void
+    {
+        $post = $this->texyPost();
+        \WpTexyStubs::$isSingular = true;
+
+        $this->plugin->disableTypographyFilters();
+
+        \WpTexyStubs::$wptexturizeCalls = 0;
+        \WpTexyStubs::$wpautopCalls = 0;
+
+        PostMeta::set($post->ID, false);
+        $this->plugin->filterContent('<p>Text</p>');
+
+        self::assertSame(1, \WpTexyStubs::$wptexturizeCalls);
+        self::assertSame(1, \WpTexyStubs::$wpautopCalls);
+    }
+}

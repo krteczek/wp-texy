@@ -9,7 +9,33 @@ declare(strict_types=1);
  * a dají se z testů řídit přes WpTexyStubs.
  */
 
+// Plugin.php má `defined('ABSPATH') || exit;`. Bez konstanty by autoload
+// ukončil celý testovací proces, takže musí být definována ještě před načtením tříd.
+if (!defined('ABSPATH')) {
+    define('ABSPATH', dirname(__DIR__) . '/');
+}
+
 require __DIR__ . '/../vendor/autoload.php';
+
+if (!class_exists('WP_Post')) {
+    /**
+     * Minimální náhrada WP_Post pro testy.
+     */
+    class WP_Post
+    {
+        public int $ID = 0;
+
+        public int $post_author = 0;
+
+        public string $post_content = '';
+
+        public string $post_excerpt = '';
+
+        public string $post_type = 'post';
+
+        public string $post_status = 'publish';
+    }
+}
 
 /**
  * Řídicí bod náhrad WordPress API.
@@ -34,6 +60,38 @@ final class WpTexyStubs
     /** Poslední kontext, který si vyžádal wp_kses_allowed_html(). */
     public static string $lastKsesContext = '';
 
+    /** Aktuální příspěvek, který vidí get_post() a get_queried_object(). */
+    public static mixed $post = null;
+
+    /** Vrací post_password_required(). */
+    public static bool $passwordRequired = false;
+
+    public static bool $isArchive = false;
+
+    public static bool $isSingular = true;
+
+    public static bool $isHome = false;
+
+    public static bool $isSearch = false;
+
+    public static bool $isFeed = false;
+
+    /** @var list<int>  Co vrací get_posts(). */
+    public static array $postIds = [];
+
+    /** Vrací wp_verify_nonce(). */
+    public static bool $nonceValid = true;
+
+    /** @var list<string|int>  Akce, se kterými se ověřoval nonce. */
+    public static array $nonceActions = [];
+
+    /** @var list<string>  Hooky, ze kterých testovaný kód odstranil filtr. */
+    public static array $removedFilters = [];
+
+    public static int $wptexturizeCalls = 0;
+
+    public static int $wpautopCalls = 0;
+
     public static function reset(): void
     {
         self::$caps = [];
@@ -42,7 +100,53 @@ final class WpTexyStubs
         self::$meta = [];
         self::$screen = null;
         self::$lastKsesContext = '';
+        self::$post = null;
+        self::$passwordRequired = false;
+        self::$isArchive = false;
+        self::$isSingular = true;
+        self::$isHome = false;
+        self::$isSearch = false;
+        self::$isFeed = false;
+        self::$postIds = [];
+        self::$nonceValid = true;
+        self::$nonceActions = [];
+        self::$removedFilters = [];
+        self::$wptexturizeCalls = 0;
+        self::$wpautopCalls = 0;
     }
+}
+
+function add_action(string $hook_name, mixed $callback, int $priority = 10, int $accepted_args = 1): void
+{
+}
+
+function add_filter(string $hook_name, mixed $callback, int $priority = 10, int $accepted_args = 1): void
+{
+}
+
+function remove_filter(string $hook_name, mixed $callback, int $priority = 10): bool
+{
+    WpTexyStubs::$removedFilters[] = $hook_name;
+
+    return true;
+}
+
+function remove_all_actions(string $hook_name, int|false $priority = false): void
+{
+}
+
+function has_filter(string $hook_name, mixed $callback = false): bool
+{
+    return false;
+}
+
+function do_action(string $hook_name, mixed ...$args): void
+{
+}
+
+function apply_filters(string $hook_name, mixed $value, mixed ...$args): mixed
+{
+    return $value;
 }
 
 function user_can(mixed $user, string $cap, mixed ...$args): bool
@@ -50,7 +154,7 @@ function user_can(mixed $user, string $cap, mixed ...$args): bool
     return in_array($cap, WpTexyStubs::$caps[(int) $user] ?? [], true);
 }
 
-function current_user_can(string $cap): bool
+function current_user_can(string $cap, mixed ...$args): bool
 {
     return user_can(1, $cap);
 }
@@ -67,6 +171,56 @@ function get_current_screen(): mixed
     return WpTexyStubs::$screen;
 }
 
+function get_post(mixed $post = null): mixed
+{
+    $current = WpTexyStubs::$post;
+
+    if ($post instanceof WP_Post) {
+        return $post;
+    }
+
+    if (is_int($post) && $post > 0) {
+        return $current instanceof WP_Post && $current->ID === $post ? $current : null;
+    }
+
+    return $current;
+}
+
+function get_queried_object(): mixed
+{
+    return WpTexyStubs::$post;
+}
+
+function post_password_required(mixed $post = null): bool
+{
+    return WpTexyStubs::$passwordRequired;
+}
+
+function is_singular(string|array $post_types = ''): bool
+{
+    return WpTexyStubs::$isSingular;
+}
+
+function is_archive(): bool
+{
+    return WpTexyStubs::$isArchive;
+}
+
+function is_home(): bool
+{
+    return WpTexyStubs::$isHome;
+}
+
+function is_search(): bool
+{
+    return WpTexyStubs::$isSearch;
+}
+
+function is_feed(string|array $feeds = ''): bool
+{
+    return WpTexyStubs::$isFeed;
+}
+
 function is_admin(): bool
 {
     return false;
@@ -75,6 +229,37 @@ function is_admin(): bool
 function get_locale(): string
 {
     return $GLOBALS['wp_texy_test_locale'] ?? 'cs_CZ';
+}
+
+function wp_is_post_autosave(int $post_id): bool
+{
+    return false;
+}
+
+function wp_is_post_revision(int $post_id): bool
+{
+    return false;
+}
+
+function wp_verify_nonce(string $nonce, string|int $action = -1): mixed
+{
+    WpTexyStubs::$nonceActions[] = $action;
+
+    return WpTexyStubs::$nonceValid ? 1 : false;
+}
+
+function wptexturize(string $text, bool $reset = false): string
+{
+    WpTexyStubs::$wptexturizeCalls++;
+
+    return $text;
+}
+
+function wpautop(string $text, bool $br = true): string
+{
+    WpTexyStubs::$wpautopCalls++;
+
+    return $text;
 }
 
 function get_option(string $option, mixed $default = false): mixed
@@ -103,7 +288,9 @@ function get_post_meta(int $post_id, string $key = '', bool $single = false): mi
 
 function update_post_meta(int $post_id, string $meta_key, mixed $meta_value): mixed
 {
-    WpTexyStubs::$meta[$post_id][$meta_key] = $meta_value;
+    // WordPress v update_metadata() volá wp_unslash(); náhrada se chová stejně,
+    // aby testy odhalily hodnoty uložené bez wp_slash().
+    WpTexyStubs::$meta[$post_id][$meta_key] = wp_unslash($meta_value);
 
     return true;
 }
@@ -117,12 +304,25 @@ function delete_post_meta(int $post_id, string $meta_key, mixed $meta_value = ''
 
 function get_posts(array $args = []): array
 {
-    return [];
+    return WpTexyStubs::$postIds;
 }
 
 function wp_json_encode(mixed $value, int $flags = 0, int $depth = 512): string|false
 {
     return json_encode($value, $flags, $depth);
+}
+
+function wp_slash(mixed $value): mixed
+{
+    if (is_string($value)) {
+        return addslashes($value);
+    }
+
+    if (is_array($value)) {
+        return array_map('wp_slash', $value);
+    }
+
+    return $value;
 }
 
 function wp_unslash(mixed $value): mixed

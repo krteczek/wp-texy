@@ -21,11 +21,18 @@ final class Cache
 
     public const EPOCH_OPTION = 'wp_texy_cache_epoch';
 
+    /**
+     * Verze formátu cache. Změna invaliduje i otisky vytvořené starší verzí
+     * pluginu (např. po opravě ukládání HTML s backslashi).
+     */
+    private const FORMAT = 2;
+
     public function fingerprint(string $source, Policy $policy, string $locale, RenderConfig $config): string
     {
         return hash('sha256', implode('|', [
             'wp-texy:' . $this->pluginVersion(),
             'texy:' . Texy::Version,
+            'format:' . self::FORMAT,
             'epoch:' . $this->epoch(),
             'source:' . hash('sha256', $source),
             'policy:' . $policy->fingerprint(),
@@ -57,7 +64,10 @@ final class Cache
             return;
         }
 
-        update_post_meta($postId, self::HTML_META, $html);
+        // update_post_meta() hodnotu unslashuje (update_metadata() volá
+        // wp_unslash()), takže bez wp_slash() by HTML přišlo o backslashe
+        // v ukázkách kódu, cestách nebo regulárních výrazech.
+        update_post_meta($postId, self::HTML_META, wp_slash($html));
         update_post_meta($postId, self::FINGERPRINT_META, $fingerprint);
     }
 

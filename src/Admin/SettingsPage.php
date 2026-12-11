@@ -6,6 +6,7 @@ namespace WpTexy\Admin;
 
 use InvalidArgumentException;
 use WpTexy\Cache;
+use WpTexy\Plugin;
 use WpTexy\Settings;
 
 defined('ABSPATH') || exit;
@@ -24,6 +25,7 @@ final class SettingsPage
     private const CAPABILITY = 'manage_options';
 
     public function __construct(
+        private readonly Plugin $plugin,
         private readonly Settings $settings,
         private readonly Cache $cache,
     ) {
@@ -67,8 +69,7 @@ final class SettingsPage
                 break;
 
             case 'rebuild':
-                $count = $this->cache->flushAll();
-                $this->invalidate();
+                $this->plugin->rebuildCache();
                 $notice = 'rebuilt';
                 break;
 
@@ -125,7 +126,7 @@ final class SettingsPage
         $messages = [
             'saved' => __('Nastavení uloženo.', 'wp-texy'),
             'reset' => __('Obnoveno výchozí nastavení.', 'wp-texy'),
-            'rebuilt' => __('Cache vyčištěna.', 'wp-texy'),
+            'rebuilt' => __('Cache přebudována.', 'wp-texy'),
             'imported' => __('Nastavení importováno.', 'wp-texy'),
             'invalid' => __('Import se nepovedl: není to platný JSON.', 'wp-texy'),
         ];

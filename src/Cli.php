@@ -23,7 +23,6 @@ final class Cli
         });
 
         \WP_CLI::add_command('texy cache rebuild', static function () use ($plugin): void {
-            $plugin->cache()->flushAll();
             $count = $plugin->rebuildCache();
 
             \WP_CLI::success(sprintf('Přebudováno %d příspěvků.', $count));

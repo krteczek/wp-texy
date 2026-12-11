@@ -55,7 +55,7 @@ final class PolicyStore
         );
 
         if (is_string($json)) {
-            update_post_meta($postId, self::META, $json);
+            update_post_meta($postId, self::META, wp_slash($json));
         }
     }
 
