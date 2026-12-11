@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name:       WP Texy!
- * Description:       Text-to-HTML processing with Texy! for WordPress: engine, profiles and safe mode. Foundation for the Texyla editor plugin.
+ * Description:       Text-to-HTML processing with Texy! for WordPress: engine, profiles, safe mode and public API for editor integrations.
  * Version:           0.0.3
  * Requires PHP:      8.4
  * Author:            Petr Vaněk
@@ -16,7 +16,7 @@ define('WP_TEXY_VERSION', '0.0.3');
 
 /**
  * Verze veřejného API.
- * Jiné pluginy (Texyla) si podle ní ověřují kompatibilitu.
+ * Jiné pluginy si podle ní ověřují kompatibilitu.
  */
 define('WP_TEXY_API_VERSION', 1);
 
