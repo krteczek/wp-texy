@@ -83,6 +83,23 @@ if (!function_exists('_wp_texy_syntax_fingerprint')) {
     }
 }
 
+if (!function_exists('_wp_texy_syntax_cache_usable')) {
+    /**
+     * Smí se pro tento request použít cache?
+     *
+     * Vlastní syntaxe bez stabilní verze by mohly vrátit zastaralé HTML;
+     * v takovém případě se cache nečte ani nezapisuje.
+     */
+    function _wp_texy_syntax_cache_usable(): bool
+    {
+        if (_wp_texy_syntax_registrars() === []) {
+            return true;
+        }
+
+        return trim(_wp_texy_syntax_fingerprint()) !== '';
+    }
+}
+
 if (!function_exists('wp_texy_policy')) {
     /**
      * Vrátí bezpečnostní politiku pro daný kontext.

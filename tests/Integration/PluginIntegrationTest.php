@@ -172,4 +172,66 @@ final class PluginIntegrationTest extends TestCase
         self::assertStringNotContainsString('<br', $termHtml);
         self::assertSame(2, substr_count($termHtml, '<p>'));
     }
+
+    #[Test]
+    public function cacheIsNotUsedWhenCustomSyntaxHasNoFingerprint(): void
+    {
+        $postId = $this->createPost('"ahoj"');
+        $plugin = Plugin::instance();
+        $plugin->ensurePolicy($postId);
+
+        $before = get_post_meta($postId, '_wp_texy_html', true);
+        self::assertIsString($before);
+        self::assertStringContainsString('„ahoj“', $before);
+
+        $post = get_post($postId);
+        self::assertInstanceOf(\WP_Post::class, $post);
+        $GLOBALS['post'] = $post;
+
+        $registrar = static function (\Texy\Texy $texy): void {
+            $texy->config->typography = false;
+        };
+        $syntaxFilter = static fn (array $registrars): array => [...$registrars, $registrar];
+        add_filter('wp_texy_syntaxes', $syntaxFilter);
+
+        try {
+            $html = $plugin->filterContent('"ahoj"');
+        } finally {
+            remove_filter('wp_texy_syntaxes', $syntaxFilter);
+            wp_reset_postdata();
+        }
+
+        self::assertStringContainsString('"ahoj"', $html);
+        self::assertStringNotContainsString('„ahoj“', $html);
+    }
+
+    #[Test]
+    public function changingSyntaxFingerprintInvalidatesCache(): void
+    {
+        $postId = $this->createPost('**ahoj**');
+        $plugin = Plugin::instance();
+        $plugin->ensurePolicy($postId);
+
+        $old = get_post_meta($postId, '_wp_texy_html_fingerprint', true);
+        self::assertIsString($old);
+
+        $post = get_post($postId);
+        self::assertInstanceOf(\WP_Post::class, $post);
+        $GLOBALS['post'] = $post;
+
+        $fingerprintFilter = static fn (): string => 'v1';
+        add_filter('wp_texy_syntaxes_fingerprint', $fingerprintFilter);
+
+        try {
+            $plugin->filterContent('**ahoj**');
+        } finally {
+            remove_filter('wp_texy_syntaxes_fingerprint', $fingerprintFilter);
+            wp_reset_postdata();
+        }
+
+        $new = get_post_meta($postId, '_wp_texy_html_fingerprint', true);
+
+        self::assertIsString($new);
+        self::assertNotSame($old, $new);
+    }
 }

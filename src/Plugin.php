@@ -176,6 +176,11 @@ final class Plugin
         // Renderování `$post->post_content` by obojí zahodilo.
         $source = $content;
 
+        if (!_wp_texy_syntax_cache_usable()) {
+            // Bez verze vlastních syntaxí se cache nesmí použít.
+            return $this->renderSafely($source, $policy, $locale, $config);
+        }
+
         $fingerprint = $this->cache->fingerprint(
             $source,
             $policy,
@@ -492,6 +497,13 @@ final class Plugin
             $policy = $stored;
         } else {
             PolicyStore::store($postId, $policy);
+        }
+
+        if (!_wp_texy_syntax_cache_usable()) {
+            // Stará cache by mohla být z jiné verze syntaxí; nikdy ji nepoužij.
+            $this->cache->forget($postId);
+
+            return;
         }
 
         $fingerprint = $this->cache->fingerprint(

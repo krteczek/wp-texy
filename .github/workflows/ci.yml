@@ -82,4 +82,5 @@ jobs:
       - name: Integration tests
         env:
           WP_LOAD_PATH: /tmp/wp/wp-load.php
+          WP_TEXY_REQUIRE_INTEGRATION: '1'
         run: vendor/bin/phpunit -c phpunit-integration.xml

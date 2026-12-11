@@ -12,8 +12,13 @@ declare(strict_types=1);
  */
 
 $wpLoad = getenv('WP_LOAD_PATH');
+$required = getenv('WP_TEXY_REQUIRE_INTEGRATION') === '1';
 
 if (!is_string($wpLoad) || $wpLoad === '' || !is_file($wpLoad)) {
+    if ($required) {
+        throw new RuntimeException('WP_LOAD_PATH is missing or does not point to wp-load.php.');
+    }
+
     define('WP_TEXY_INTEGRATION_AVAILABLE', false);
 
     return;
@@ -28,6 +33,10 @@ require_once $wpLoad;
 if (!function_exists('wp_texy_policy')) {
     // Plugin musí být ve WordPressu aktivovaný. Načítat ho až po wp-load.php
     // by znamenalo, že přijdou o plugins_loaded a init.
+    if ($required) {
+        throw new RuntimeException('WP Texy! must be active in the WP_LOAD_PATH installation.');
+    }
+
     define('WP_TEXY_INTEGRATION_AVAILABLE', false);
 
     return;

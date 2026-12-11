@@ -192,4 +192,48 @@ final class ApiTest extends TestCase
 
         self::assertStringNotContainsString('<table', $html);
     }
+
+    #[Test]
+    public function cacheIsUsableWithoutCustomSyntaxes(): void
+    {
+        self::assertTrue(\_wp_texy_syntax_cache_usable());
+    }
+
+    #[Test]
+    public function cacheIsDisabledWithoutSyntaxFingerprint(): void
+    {
+        add_filter('wp_texy_syntaxes', static fn (array $registrars): array => [
+            ...$registrars,
+            static function (): void {
+            },
+        ]);
+
+        self::assertFalse(\_wp_texy_syntax_cache_usable());
+    }
+
+    #[Test]
+    public function cacheIsEnabledWithSyntaxFingerprint(): void
+    {
+        add_filter('wp_texy_syntaxes', static fn (array $registrars): array => [
+            ...$registrars,
+            static function (): void {
+            },
+        ]);
+        add_filter('wp_texy_syntaxes_fingerprint', static fn (): string => 'v1');
+
+        self::assertTrue(\_wp_texy_syntax_cache_usable());
+    }
+
+    #[Test]
+    public function invalidSyntaxFingerprintDisablesCache(): void
+    {
+        add_filter('wp_texy_syntaxes', static fn (array $registrars): array => [
+            ...$registrars,
+            static function (): void {
+            },
+        ]);
+        add_filter('wp_texy_syntaxes_fingerprint', static fn (): array => []);
+
+        self::assertFalse(\_wp_texy_syntax_cache_usable());
+    }
 }
