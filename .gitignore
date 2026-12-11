@@ -1,5 +1,6 @@
 /vendor/
 .phpunit.cache/
+.phpunit.integration.cache/
 .phpstan/cache/
 .idea/
 .vscode/

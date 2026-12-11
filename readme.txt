@@ -4,7 +4,7 @@ Tags: texy, markup, typography, content, czech
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.4
-Stable tag: 0.0.3
+Stable tag: 0.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,8 +20,9 @@ The plugin provides:
 * HTML and URL policies enforced by the Texy engine,
 * a per-post policy snapshot, so rendering does not silently change when the plugin or site policy changes,
 * a fingerprint-based render cache with explicit invalidation,
+* optional Texy rendering for comments, category/tag descriptions and RSS excerpts,
 * an admin settings page and WP-CLI commands for cache maintenance,
-* a small public API: `wp_texy_policy()` and `wp_texy_render()`.
+* a small public API: `wp_texy_policy()`, `wp_texy_render()` and `wp_texy_config()`.
 
 WP Texy! works without any editor plugin. Editor integrations are separate projects that consume its public API; WP Texy! does not know or depend on a specific editor.
 
@@ -54,9 +55,16 @@ Yes:
 
 `$html = wp_texy_render( $source, [ 'author_id' => $author_id ] );`
 
-Without an author the strictest `guest` profile is used. The optional `render_config` context key accepts a `WpTexy\RenderConfig` instance.
+Without an author the strictest `guest` profile is used. Add `post_id` to use the stored policy snapshot for a post. The optional `render_config` context key accepts a `WpTexy\RenderConfig` instance; `wp_texy_config()` returns a generic editor configuration.
 
 == Changelog ==
+
+= 0.1.0 =
+* Added: Texy rendering for comments and category/tag descriptions (opt-in settings).
+* Added: `the_excerpt_rss` rendering and feed typography.
+* Added: `wp_texy_config()`, `post_id` snapshot context, `wp_texy_policy` narrowing filter, `wp_texy_grants` and `wp_texy_syntaxes`.
+* Added: integration test suite and GitHub Actions CI.
+* Changed: architecture documentation merged into one file; changelog follows Keep a Changelog.
 
 = 0.0.3 =
 * Fixed: password-protected posts are no longer rendered from `post_content`; the password form is preserved.

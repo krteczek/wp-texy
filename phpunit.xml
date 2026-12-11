@@ -11,6 +11,7 @@
     <testsuites>
         <testsuite name="WP Texy!">
             <directory>tests</directory>
+            <exclude>tests/Integration</exclude>
         </testsuite>
     </testsuites>
     <source>

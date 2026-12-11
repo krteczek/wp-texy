@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
 ### Added
 
 - Render comments as Texy when the new `comments` setting is enabled (`comment_text`, guest profile).
@@ -17,9 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `post_id` context for `wp_texy_policy()`, `wp_texy_render()` and `wp_texy_config()`; the stored policy snapshot is used when available.
 - `wp_texy_policy` filter (narrowing only) and `wp_texy_grants` filter for the profile syntax map.
 - `wp_texy_syntaxes` registry for custom server-side Texy syntax; registrars run before the policy is applied.
+- Integration test suite against a real WordPress installation (`phpunit-integration.xml`, `tests/Integration`).
+- GitHub Actions CI running PHPUnit and PHPStan on PHP 8.4.
 
 ### Changed
 
+- Version bumped to 0.1.0.
 - Feeds now remove `wpautop`/`wptexturize` for the whole feed request; non-Texy feed content gets the same typography manually.
 - `docs/ARCHITECTURE.md` is now the single architecture document; `docs/ARCHITECTURE-AUDIT.md` was merged into it and removed.
 - `CHANGELOG.md` follows Keep a Changelog 1.1.0 and uses an `Unreleased` section for upcoming work.

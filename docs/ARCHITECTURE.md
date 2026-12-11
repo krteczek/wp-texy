@@ -1,7 +1,7 @@
 # WP Texy! – Architektura
 
 - **Stav dokumentu:** platná architektonická specifikace
-- **Verze pluginu:** 0.0.3
+- **Verze pluginu:** 0.1.0
 - **Veřejné API:** 1
 - **Minimální PHP:** 8.4
 - **Engine:** Texy! 4.x
@@ -306,10 +306,16 @@ Obsah příspěvků se nesmí automaticky mazat ani převádět.
 Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
-- PHPUnit: 112 testů / 219 tvrzení;
+- PHPUnit unit: 112 testů / 219 tvrzení (`phpunit.xml`);
+- PHPUnit integrační: 5 testů / 13 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
-- integrační testy s reálným WordPressem zatím chybí;
 - testy REST endpointu nejsou součástí WP Texy! (endpoint patří konzumentovi/editoru).
+
+Integrační testy se spouští například:
+
+```bash
+WP_LOAD_PATH=/var/www/html/wp-load.php vendor/bin/phpunit -c phpunit-integration.xml
+```
 
 Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním návštěvníka, povolenou Texy syntaxí, povoleným surovým HTML a povolenými URL.
 
@@ -322,10 +328,10 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - M3: snapshot politiky, cache s otiskem, nastavení, WP-CLI, REST detail.
 - M4: výňatky, RSS výňatek, komentáře, popisy termínů, typografie ve feedech.
 - M5: `wp_texy_config()`, `post_id` se snapshottem, filtr `wp_texy_policy` (jen zúžení), filtr `wp_texy_grants`, registr `wp_texy_syntaxes`.
+- M6: integrační testy proti reálnému WordPressu, GitHub Actions CI a release 0.1.0.
 
 ### Zbývá
 
-- **M6** – integrační testy s WordPressem, CI, release.
 - rozhodnutí: výchozí Texy post typy vs. Gutenberg, odebrání typu a `_wp_texy`, snapshot vs. změna práv;
 - druhý `wp_kses` pro guest/author jako defense-in-depth.
 
