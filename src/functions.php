@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use WpTexy\Policy;
 use WpTexy\Profiles;
+use WpTexy\RenderConfig;
 use WpTexy\Renderer;
+use WpTexy\Settings;
 
 if (!function_exists('wp_texy_policy')) {
     /**
@@ -36,7 +38,7 @@ if (!function_exists('wp_texy_render')) {
      * Při jakékoli chybě se vrací escapovaný zdroj, nikdy surové HTML.
      * Chybu zaloguje jen při zapnutém WP_DEBUG.
      *
-     * @param array<string, mixed> $context author_id, context, locale
+     * @param array<string, mixed> $context author_id, context, locale, render_config
      */
     function wp_texy_render(string $source, array $context = []): string
     {
@@ -47,7 +49,11 @@ if (!function_exists('wp_texy_render')) {
                 ? $context['locale']
                 : (function_exists('get_locale') ? (string) get_locale() : Renderer::DEFAULT_LOCALE);
 
-            return (new Renderer())->render($source, $policy, $locale);
+            $config = isset($context['render_config']) && $context['render_config'] instanceof RenderConfig
+                ? $context['render_config']
+                : (function_exists('get_option') ? (new Settings())->renderConfig() : null);
+
+            return (new Renderer())->render($source, $policy, $locale, $config);
         } catch (Throwable $error) {
             if (defined('WP_DEBUG') && WP_DEBUG) {
                 error_log(sprintf(

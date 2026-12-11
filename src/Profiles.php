@@ -128,6 +128,7 @@ final class Profiles
                 allowedClasses: true,
                 allowedStyles: true,
                 linkSchemes: '~https?:|mailto:|ftp:~A',
+                version: self::VERSION,
             );
         }
 
@@ -136,10 +137,11 @@ final class Profiles
                 self::AUTHOR,
                 self::SYNTAX[self::AUTHOR],
                 allowedTags: (new WpToTexyConfigTranslator())->allowedTagsFor($context, $userId),
+                version: self::VERSION,
             );
         }
 
-        return new Policy(self::GUEST, self::SYNTAX[self::GUEST], allowedTags: false);
+        return new Policy(self::GUEST, self::SYNTAX[self::GUEST], allowedTags: false, version: self::VERSION);
     }
 
     /** O jaký profil jde? Fail closed: neznámý uživatel = host. */

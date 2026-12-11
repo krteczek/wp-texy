@@ -66,6 +66,9 @@ final class WpToTexyConfigTranslator
     /**
      * Přeloží konfiguraci WordPressu do konfigurace Texy.
      *
+     * `allowedSyntax` je jen doplněk pro `setTexyConfig()` (surové HTML);
+     * profilovou mapu syntaxí sestavuje `Profiles` podle capability.
+     *
      * @param array<string, mixed> $wordpressConfig
      * @return array{
      *     allowedSyntax: array<string, bool>,
@@ -221,7 +224,7 @@ final class WpToTexyConfigTranslator
             if (
                 !is_string($tag)
                 || $tag === '*'
-                || in_array($tag, self::FORBIDDEN_TAGS, true)   // ← nové
+                || in_array($tag, self::FORBIDDEN_TAGS, true)
                 || preg_match('/^[a-z][a-z0-9:-]*$/D', $tag) !== 1
             ) {
                 continue;

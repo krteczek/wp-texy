@@ -10,7 +10,9 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Texy\InvalidInputException;
 use WpTexy\Profiles;
+use WpTexy\RenderConfig;
 use WpTexy\Renderer;
+use WpTexy\Settings;
 
 final class RendererTest extends TestCase
 {
@@ -98,6 +100,27 @@ final class RendererTest extends TestCase
         $html = \wp_texy_render('**tučné**', ['author_id' => 0]);
 
         self::assertStringContainsString('<strong>', $html);
+    }
+
+    #[Test]
+    public function renderFunctionUsesGivenRenderConfig(): void
+    {
+        $html = \wp_texy_render('### Nadpis', [
+            'author_id' => 2,
+            'render_config' => new RenderConfig(headingTop: 4),
+        ]);
+
+        self::assertStringContainsString('<h4>', $html);
+    }
+
+    #[Test]
+    public function renderFunctionUsesPluginSettings(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['heading_top' => 5];
+
+        $html = \wp_texy_render('### Nadpis', ['author_id' => 2]);
+
+        self::assertStringContainsString('<h5>', $html);
     }
 
     #[Test]

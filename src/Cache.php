@@ -97,7 +97,10 @@ final class Cache
 
     public function bumpEpoch(): void
     {
-        update_option(self::EPOCH_OPTION, (string) time(), false);
+        // Monotónní i při dvou změnách v téže sekundě nebo po posunu času zpět.
+        $next = max(time(), (int) $this->epoch() + 1);
+
+        update_option(self::EPOCH_OPTION, (string) $next, false);
     }
 
     /**

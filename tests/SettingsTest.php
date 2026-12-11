@@ -109,6 +109,16 @@ final class SettingsTest extends TestCase
     }
 
     #[Test]
+    public function booleanValuesFromImportAreNormalized(): void
+    {
+        $settings = new Settings();
+        $settings->import('{"typography": 0, "hyphenation": "false"}');
+
+        self::assertFalse($settings->get('typography'));
+        self::assertFalse($settings->get('hyphenation'));
+    }
+
+    #[Test]
     public function renderConfigReflectsSettings(): void
     {
         $settings = new Settings();

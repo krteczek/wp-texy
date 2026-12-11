@@ -1,0 +1,75 @@
+=== WP Texy! ===
+Contributors: krteczek
+Tags: texy, markup, typography, content, czech
+Requires at least: 6.5
+Tested up to: 7.2
+Requires PHP: 8.4
+Stable tag: 0.0.3
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Text-to-HTML processing with Texy! for WordPress: engine, security profiles and safe mode.
+
+== Description ==
+
+WP Texy! lets authors write content in the Texy! 4 syntax. The Texy source is stored as the post content and rendered to HTML on output, so the original text is never lost.
+
+The plugin provides:
+
+* three security profiles derived from WordPress capabilities (`guest`, `author`, `trusted`),
+* HTML and URL policies enforced by the Texy engine,
+* a per-post policy snapshot, so rendering does not silently change when the plugin or site policy changes,
+* a fingerprint-based render cache with explicit invalidation,
+* an admin settings page and WP-CLI commands for cache maintenance,
+* a small public API: `wp_texy_policy()` and `wp_texy_render()`.
+
+WP Texy! works without the Texyla editor. The editor integration belongs to the separate WP Texyla plugin.
+
+== Installation ==
+
+1. Upload the `wp-texy` directory to `/wp-content/plugins/`, or install the ZIP through *Plugins → Add New*.
+2. Activate the plugin through the *Plugins* screen.
+3. Go to *Settings → WP Texy!* and choose which post types are processed as Texy.
+4. Write content in the Texy! syntax. The plugin disables the block editor and TinyMCE for Texy post types, so the source stays intact.
+
+The plugin requires PHP 8.4 or newer and the bundled `vendor/` directory (run `composer install --no-dev` when deploying from source).
+
+== Frequently Asked Questions ==
+
+= Does it work with Gutenberg? =
+
+The block editor is disabled for post types configured as Texy, because it would reinterpret the Texy source as blocks. Other post types keep their normal editor.
+
+= Where is the content stored? =
+
+The Texy source is stored in `post_content`; the rendered HTML is cached in post meta (`_wp_texy_html`). The cache is invalidated by content, policy, settings, locale, engine or plugin version changes.
+
+= What happens to posts that are not marked as Texy? =
+
+They are left untouched and keep the standard WordPress rendering.
+
+= Can I use the API from another plugin? =
+
+Yes:
+
+`$html = wp_texy_render( $source, [ 'author_id' => $author_id ] );`
+
+Without an author the strictest `guest` profile is used. The optional `render_config` context key accepts a `WpTexy\RenderConfig` instance.
+
+== Changelog ==
+
+= 0.0.3 =
+* Fixed: password-protected posts are no longer rendered from `post_content`; the password form is preserved.
+* Fixed: `the_content` uses the filtered `$content`, so `<!--more-->` and `<!--nextpage-->` keep working.
+* Fixed: cached HTML keeps backslashes (stored through `wp_slash()`); cache format version bumped.
+* Fixed: KSES is disabled only for Texy post types, with a per-post nonce.
+* Fixed: cache rebuild warms the cache even when the policy is unchanged.
+* Fixed: typography filters removed for a Texy post are applied manually to other content on the page.
+* Fixed: archive/excerpt rendering falls back safely instead of throwing.
+* Fixed: invalid UTF-8 is preserved as U+FFFD in fallback output.
+* Added: test bootstrap with `ABSPATH` and WordPress hook stubs; 93 tests.
+* Added: multisite cleanup in `uninstall.php`.
+* Added: `readme.txt`, `LICENSE` and `CHANGELOG.md`.
+
+= 0.0.2 =
+* Initial public version.

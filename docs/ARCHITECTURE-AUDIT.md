@@ -1,7 +1,7 @@
 # Audit architektury WP Texy!
 
-**Stav:** návrh k posouzení
-**Datum:** 2026-12-07
+- **Stav:** platný audit k WP Texy! 0.0.3
+- **Datum:** 2026-12-07 (audit), 2026-12-11 (opravy po review)
 **Ověřeno proti:** `8f1ff61` + necommitnuté změny (`texy.php`, `docs/`)
 **Knihovna:** `texy/texy` 4.0.1 (`vendor/texy/texy`)
 **Vztah k dokumentu:** doplňuje a opravuje `docs/ARCHITECTURE.md`; kde se rozcházejí, platí tento soubor, dokud se nerozhodne jinak
@@ -411,7 +411,7 @@ Testy: **71 testů / 149 tvrzení**, PHPStan level 8 bez chyb.
   používá `ENT_SUBSTITUTE`.
 - Cache má `FORMAT = 2`, takže se staré otisky po opravě ukládání nepoužijí.
 
-Testy: **89 testů / 179 tvrzení**, PHPStan level 8 bez chyb. Úrovně 9 a 10
+Testy: **93 testů / 185 tvrzení**, PHPStan level 8 bez chyb. Úrovně 9 a 10
 neprocházejí (WordPress API vrací `mixed`), konfigurace proto zůstává na 8.
 
 

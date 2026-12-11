@@ -72,6 +72,20 @@ final class CacheTest extends TestCase
     }
 
     #[Test]
+    public function epochAlwaysChanges(): void
+    {
+        $first = $this->cache->epoch();
+        $this->cache->bumpEpoch();
+        $second = $this->cache->epoch();
+
+        self::assertNotSame($first, $second);
+
+        $this->cache->bumpEpoch();
+
+        self::assertNotSame($second, $this->cache->epoch());
+    }
+
+    #[Test]
     public function storedHtmlIsReturnedOnlyForMatchingFingerprint(): void
     {
         $fingerprint = $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig());

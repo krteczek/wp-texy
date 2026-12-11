@@ -131,9 +131,29 @@ final class Settings
         return [
             'post_types' => $types === [] ? self::DEFAULTS['post_types'] : $types,
             'heading_top' => $headingTop,
-            'typography' => ($values['typography'] ?? true) !== false,
-            'hyphenation' => ($values['hyphenation'] ?? true) !== false,
+            'typography' => self::toBool($values['typography'] ?? true, true),
+            'hyphenation' => self::toBool($values['hyphenation'] ?? true, true),
             'excerpt_words' => $excerptWords,
         ];
+    }
+
+    /**
+     * Normalizuje boolean i z JSON importu (`0`, `"false"`, `"off"`…).
+     */
+    private static function toBool(mixed $value, bool $default): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_int($value) || is_float($value)) {
+            return $value !== 0;
+        }
+
+        if (is_string($value)) {
+            return !in_array(strtolower(trim($value)), ['', '0', 'false', 'no', 'off'], true);
+        }
+
+        return $default;
     }
 }
