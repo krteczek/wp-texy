@@ -49,6 +49,17 @@ final class PluginContentTest extends TestCase
         return $post;
     }
 
+    private function applyContent(string $content): string
+    {
+        add_filter('the_content', [$this->plugin, 'filterContent'], 9);
+
+        try {
+            return \apply_filters('the_content', $content);
+        } finally {
+            remove_filter('the_content', [$this->plugin, 'filterContent'], 9);
+        }
+    }
+
     #[Test]
     public function passwordProtectedContentIsNotRendered(): void
     {
@@ -123,7 +134,7 @@ final class PluginContentTest extends TestCase
         \WpTexyStubs::$wpautopCalls = 0;
 
         PostMeta::set($post->ID, false);
-        \apply_filters('the_content', '<p>Text</p>');
+        $this->applyContent('<p>Text</p>');
 
         self::assertSame(1, \WpTexyStubs::$wptexturizeCalls);
         self::assertSame(1, \WpTexyStubs::$wpautopCalls);
@@ -151,7 +162,7 @@ final class PluginContentTest extends TestCase
         $this->plugin->disableTypographyFilters();
         PostMeta::set($post->ID, false);
 
-        \apply_filters('the_content', '<p>Text</p>');
+        $this->applyContent('<p>Text</p>');
 
         self::assertSame(['wptexturize', 'wpautop'], \WpTexyStubs::$typographyOrder);
 
@@ -176,7 +187,7 @@ final class PluginContentTest extends TestCase
         $this->plugin->disableTypographyFilters();
         PostMeta::set($post->ID, false);
 
-        \apply_filters('the_content', '<p>Text</p>');
+        $this->applyContent('<p>Text</p>');
 
         self::assertSame(['wptexturize'], \WpTexyStubs::$typographyOrder);
 
@@ -195,7 +206,7 @@ final class PluginContentTest extends TestCase
         $this->plugin->disableTypographyFilters();
         PostMeta::set($post->ID, false);
 
-        \apply_filters('the_content', '<p>Text</p>');
+        $this->applyContent('<p>Text</p>');
 
         self::assertSame(['wpautop'], \WpTexyStubs::$typographyOrder);
 
@@ -216,7 +227,7 @@ final class PluginContentTest extends TestCase
         \WpTexyStubs::$wpautopCalls = 0;
 
         $html = $this->plugin->filterContent('**ahoj**');
-        $html = $this->plugin->applyRemovedTypographyFilters($html);
+        $html = $this->plugin->applyRemovedWpautop($html);
 
         self::assertStringContainsString('<strong>ahoj</strong>', $html);
         self::assertSame(0, \WpTexyStubs::$wptexturizeCalls);
@@ -234,7 +245,7 @@ final class PluginContentTest extends TestCase
         $this->plugin->disableTypographyFilters();
         PostMeta::set($post->ID, false);
 
-        \apply_filters('the_content', '<p>Text</p>');
+        $this->applyContent('<p>Text</p>');
 
         self::assertSame([], \WpTexyStubs::$typographyOrder);
 

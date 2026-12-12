@@ -144,9 +144,7 @@ final class Plugin
         $post = get_post();
 
         if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
-            // Typografii pro netexy obsah řeší samostatný callback na priority 10,
-            // aby běžela ve správném pořadí s případnými aktivními core filtry.
-            return $content;
+            return $this->applyRemovedTexturize($content);
         }
 
         // U heslem chráněného příspěvku WordPress posílá do filtru formulář,
@@ -348,8 +346,13 @@ final class Plugin
         $this->removeTypographyFilter('the_content', 'wpautop', 10);
 
         if ($this->removedTypographyFilters !== []) {
-            remove_filter('the_content', [$this, 'applyRemovedTypographyFilters'], 10);
-            add_filter('the_content', [$this, 'applyRemovedTypographyFilters'], 10);
+            $removed = array_column($this->removedTypographyFilters, 'callback');
+
+            if (in_array('wpautop', $removed, true)) {
+                remove_filter('the_content', [$this, 'applyRemovedWpautop'], 10);
+                add_filter('the_content', [$this, 'applyRemovedWpautop'], 10);
+            }
+
             add_action('shutdown', [$this, 'restoreTypographyFilters']);
         }
     }
@@ -397,7 +400,7 @@ final class Plugin
      */
     public function restoreTypographyFilters(): void
     {
-        remove_filter('the_content', [$this, 'applyRemovedTypographyFilters'], 10);
+        remove_filter('the_content', [$this, 'applyRemovedWpautop'], 10);
 
         foreach ($this->removedTypographyFilters as $filter) {
             add_filter($filter['hook'], $filter['callback'], $filter['priority']);
@@ -625,12 +628,28 @@ final class Plugin
     }
 
     /**
-     * Doplní typografii netexy obsahu na stejné prioritě, jakou mají core filtry.
-     * Texy obsah už je vyrenderovaný a další typografii nesmí dostat.
+     * Aplikuje odebraný wptexturize na netexy obsah ještě před core wpautop.
      */
-    public function applyRemovedTypographyFilters(string $content): string
+    private function applyRemovedTexturize(string $content): string
     {
-        if ($this->removedTypographyFilters === []) {
+        $removed = array_column($this->removedTypographyFilters, 'callback');
+
+        if (!in_array('wptexturize', $removed, true) || !function_exists('wptexturize')) {
+            return $content;
+        }
+
+        return wptexturize($content);
+    }
+
+    /**
+     * Doplní odebraný wpautop na prioritě 10, tedy po případném aktivním
+     * wptexturize. Texy obsah už je vyrenderovaný a typografii nesmí dostat.
+     */
+    public function applyRemovedWpautop(string $content): string
+    {
+        $removed = array_column($this->removedTypographyFilters, 'callback');
+
+        if (!in_array('wpautop', $removed, true) || !function_exists('wpautop')) {
             return $content;
         }
 
@@ -640,19 +659,7 @@ final class Plugin
             return $content;
         }
 
-        $removed = array_column($this->removedTypographyFilters, 'callback');
-
-        // Zachovej pořadí standardních filtrů: wptexturize → wpautop.
-        // Aplikuj jen to, co WP Texy! skutečně odstranil.
-        if (in_array('wptexturize', $removed, true) && function_exists('wptexturize')) {
-            $content = wptexturize($content);
-        }
-
-        if (in_array('wpautop', $removed, true) && function_exists('wpautop')) {
-            $content = wpautop($content);
-        }
-
-        return $content;
+        return wpautop($content);
     }
 
     private function requestMarksTexy(): bool

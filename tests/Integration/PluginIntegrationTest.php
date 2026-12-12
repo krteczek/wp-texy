@@ -340,6 +340,36 @@ final class PluginIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function partialTypographyFiltersDoNotApplyMissingTexturize(): void
+    {
+        $texyId = $this->createPost('Text');
+        $otherId = $this->createPost('ahoj -- svete');
+        delete_post_meta($otherId, '_wp_texy');
+
+        $previous = $this->useTexyQuery($texyId);
+        remove_filter('the_content', 'wptexturize', 10);
+
+        try {
+            Plugin::instance()->disableTypographyFilters();
+
+            $other = get_post($otherId);
+            self::assertInstanceOf(\WP_Post::class, $other);
+            $GLOBALS['post'] = $other;
+            setup_postdata($other);
+
+            $html = apply_filters('the_content', 'ahoj -- svete');
+
+            self::assertStringContainsString('<p>', $html);
+            self::assertDoesNotMatchRegularExpression('/(?:—|&#8212;)/', $html);
+        } finally {
+            Plugin::instance()->restoreTypographyFilters();
+            self::assertFalse(has_filter('the_content', 'wptexturize'));
+            add_filter('the_content', 'wptexturize', 10);
+            $this->restoreQuery($previous);
+        }
+    }
+
+    #[Test]
     public function restoredTypographyFiltersKeepWptexturizeBeforeWpautop(): void
     {
         $postId = $this->createPost('Text');
