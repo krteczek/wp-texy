@@ -318,7 +318,7 @@ php tools/build-zip.php
 
 Výsledkem je `build/wp-texy.zip` s `texy.php`, `uninstall.php`, `src/`, `languages/`, `vendor/`, `readme.txt`, licencí a changelogem. Testy, dokumentace, PHPStan/PHPUnit konfigurace a vývojové balíčky se do ZIPu nekopírují.
 
-Build nejdřív ověří povinné soubory, runtime Texy a nepřítomnost vývojových závislostí, poté sestaví archiv deterministicky (pevné timestampy, seřazené položky) do dočasného adresáře. Předchozí ZIP se nahradí až po úspěšném ověření; při chybě zůstane zachovaný. `tools/check-package.php` kontroluje strukturu hotového archivu.
+Build nejdřív ověří povinné soubory, runtime Texy a nepřítomnost vývojových závislostí, poté sestaví archiv deterministicky (pevné timestampy, seřazené položky) do dočasného adresáře. Předchozí ZIP se atomicky nahradí až po úspěšném ověření; při chybě zůstane zachovaný. `tools/check-package.php` kontroluje strukturu hotového archivu.
 
 Workflow `.github/workflows/release.yml` se spouští na tag `v*`, ověří shodu tagu s hlavičkou, konstantou `WP_TEXY_VERSION` i `Stable tag`, sestaví ZIP, zkontroluje jeho strukturu a determinismus, nainstaluje balíček do čistého WordPressu a přiloží ZIP k GitHub Release.
 

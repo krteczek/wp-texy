@@ -296,26 +296,10 @@ function main(string $root, string $buildDir, string $zipPath): void
         fail('Nelze vytvořit build/.');
     }
 
-    $backup = null;
-
-    if (is_file($zipPath)) {
-        $backup = $zipPath . '.previous-' . bin2hex(random_bytes(4));
-
-        if (!rename($zipPath, $backup)) {
-            fail('Nelze zálohovat předchozí ZIP.');
-        }
-    }
-
+    // rename() nahradí existující cíl atomicky (POSIX i Windows).
+    // Při selhání zůstane původní ZIP nedotčený.
     if (!rename($tempZip, $zipPath)) {
-        if ($backup !== null) {
-            @rename($backup, $zipPath);
-        }
-
         fail('Nelze nahradit výsledný ZIP.');
-    }
-
-    if ($backup !== null) {
-        @unlink($backup);
     }
 
     $oldStage = $buildDir . '/wp-texy';
