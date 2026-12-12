@@ -58,6 +58,45 @@ final class PluginIntegrationTest extends TestCase
         return (int) $postId;
     }
 
+    /**
+     * @return array{singular: mixed, queried_object: mixed, queried_object_id: mixed, post: mixed}
+     */
+    private function useTexyQuery(int $postId): array
+    {
+        global $wp_query;
+
+        $post = get_post($postId);
+        self::assertInstanceOf(\WP_Post::class, $post);
+
+        $previous = [
+            'singular' => $wp_query->is_singular,
+            'queried_object' => $wp_query->queried_object,
+            'queried_object_id' => $wp_query->queried_object_id,
+            'post' => $GLOBALS['post'] ?? null,
+        ];
+
+        $wp_query->is_singular = true;
+        $wp_query->queried_object = $post;
+        $wp_query->queried_object_id = $postId;
+        $GLOBALS['post'] = $post;
+        setup_postdata($post);
+
+        return $previous;
+    }
+
+    /**
+     * @param array{singular: mixed, queried_object: mixed, queried_object_id: mixed, post: mixed} $previous
+     */
+    private function restoreQuery(array $previous): void
+    {
+        global $wp_query;
+
+        $wp_query->is_singular = $previous['singular'];
+        $wp_query->queried_object = $previous['queried_object'];
+        $wp_query->queried_object_id = $previous['queried_object_id'];
+        $GLOBALS['post'] = $previous['post'];
+    }
+
     #[Test]
     public function pluginApiIsAvailable(): void
     {
@@ -175,8 +214,7 @@ final class PluginIntegrationTest extends TestCase
 
     #[Test]
     public function cacheIsNotUsedWhenCustomSyntaxHasNoFingerprint(): void
-    {
-        $localeFilter = static fn (): string => 'cs_CZ';
+    {        $localeFilter = static fn (): string => 'cs_CZ';
         add_filter('locale', $localeFilter);
 
         try {
@@ -268,6 +306,60 @@ final class PluginIntegrationTest extends TestCase
             remove_filter('wp_texy_syntaxes_fingerprint', $fingerprintFilter);
             remove_filter('locale', $localeFilter);
             wp_reset_postdata();
+        }
+    }
+
+    #[Test]
+    public function partialTypographyFiltersDoNotApplyMissingCoreFilter(): void
+    {
+        $texyId = $this->createPost('Text');
+        $otherId = $this->createPost('ahoj -- svete');
+        delete_post_meta($otherId, '_wp_texy');
+
+        $previous = $this->useTexyQuery($texyId);
+        remove_filter('the_content', 'wpautop', 10);
+
+        try {
+            Plugin::instance()->disableTypographyFilters();
+
+            $other = get_post($otherId);
+            self::assertInstanceOf(\WP_Post::class, $other);
+            $GLOBALS['post'] = $other;
+            setup_postdata($other);
+
+            $html = apply_filters('the_content', 'ahoj -- svete');
+
+            self::assertMatchesRegularExpression('/(?:—|&#8212;)/', $html);
+            self::assertStringNotContainsString('<p>', $html);
+        } finally {
+            Plugin::instance()->restoreTypographyFilters();
+            self::assertFalse(has_filter('the_content', 'wpautop'));
+            add_filter('the_content', 'wpautop', 10);
+            $this->restoreQuery($previous);
+        }
+    }
+
+    #[Test]
+    public function restoredTypographyFiltersKeepWptexturizeBeforeWpautop(): void
+    {
+        $postId = $this->createPost('Text');
+        $previous = $this->useTexyQuery($postId);
+
+        try {
+            Plugin::instance()->disableTypographyFilters();
+            Plugin::instance()->restoreTypographyFilters();
+
+            global $wp_filter;
+
+            $callbacks = array_keys($wp_filter['the_content']->callbacks[10] ?? []);
+            $texturize = array_search('wptexturize', $callbacks, true);
+            $autop = array_search('wpautop', $callbacks, true);
+
+            self::assertIsInt($texturize);
+            self::assertIsInt($autop);
+            self::assertLessThan($autop, $texturize);
+        } finally {
+            $this->restoreQuery($previous);
         }
     }
 }

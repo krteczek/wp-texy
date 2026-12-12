@@ -31,8 +31,9 @@ final class Profiles
     /**
      * Výchozí mapa Texy syntaxí per profil.
      *
-     * Klíč '*' znamená „všechny syntaxe enginu"; výslovně uvedená
-     * syntaxe tuto hodnotu přebije (proto trusted vypíná `script`).
+     * Klíč '*' znamená „všechny vestavěné syntaxe enginu"; výslovně uvedená
+     * syntaxe tuto hodnotu přebije (proto trusted vypíná `script`). Vlastní
+     * syntaxe musí být v grantu uvedená konkrétně, nestačí wildcard.
      *
      * @var array<string, array<string, bool>>
      */

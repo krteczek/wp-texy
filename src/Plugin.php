@@ -144,7 +144,9 @@ final class Plugin
         $post = get_post();
 
         if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
-            return $this->applyTypographyIfRemoved($content);
+            // Typografii pro netexy obsah řeší samostatný callback na priority 10,
+            // aby běžela ve správném pořadí s případnými aktivními core filtry.
+            return $content;
         }
 
         // U heslem chráněného příspěvku WordPress posílá do filtru formulář,
@@ -336,11 +338,18 @@ final class Plugin
 
     private function removeTypographyFilters(): void
     {
+        if ($this->removedTypographyFilters !== []) {
+            return;
+        }
+
         $this->removedTypographyFilters = [];
-        $this->removeTypographyFilter('the_content', 'wpautop', 10);
+        // Pořadí odpovídá standardnímu WordPress pipeline: wptexturize → wpautop.
         $this->removeTypographyFilter('the_content', 'wptexturize', 10);
+        $this->removeTypographyFilter('the_content', 'wpautop', 10);
 
         if ($this->removedTypographyFilters !== []) {
+            remove_filter('the_content', [$this, 'applyRemovedTypographyFilters'], 10);
+            add_filter('the_content', [$this, 'applyRemovedTypographyFilters'], 10);
             add_action('shutdown', [$this, 'restoreTypographyFilters']);
         }
     }
@@ -388,6 +397,8 @@ final class Plugin
      */
     public function restoreTypographyFilters(): void
     {
+        remove_filter('the_content', [$this, 'applyRemovedTypographyFilters'], 10);
+
         foreach ($this->removedTypographyFilters as $filter) {
             add_filter($filter['hook'], $filter['callback'], $filter['priority']);
         }
@@ -614,12 +625,18 @@ final class Plugin
     }
 
     /**
-     * Když jsou kvůli Texy příspěvku odpojené typografické filtry, musí
-     * ostatní obsah na stránce dostat stejné zpracování ručně.
+     * Doplní typografii netexy obsahu na stejné prioritě, jakou mají core filtry.
+     * Texy obsah už je vyrenderovaný a další typografii nesmí dostat.
      */
-    private function applyTypographyIfRemoved(string $content): string
+    public function applyRemovedTypographyFilters(string $content): string
     {
         if ($this->removedTypographyFilters === []) {
+            return $content;
+        }
+
+        $post = get_post();
+
+        if ($post instanceof \WP_Post && PostMeta::isTexy($post->ID)) {
             return $content;
         }
 

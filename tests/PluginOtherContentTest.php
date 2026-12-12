@@ -99,7 +99,7 @@ final class PluginOtherContentTest extends TestCase
         \WpTexyStubs::$wpautopCalls = 0;
 
         PostMeta::set($post->ID, false);
-        $this->plugin->filterContent('<p>Text</p>');
+        \apply_filters('the_content', '<p>Text</p>');
 
         self::assertSame(1, \WpTexyStubs::$wptexturizeCalls);
         self::assertSame(1, \WpTexyStubs::$wpautopCalls);

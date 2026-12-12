@@ -123,7 +123,7 @@ final class PluginContentTest extends TestCase
         \WpTexyStubs::$wpautopCalls = 0;
 
         PostMeta::set($post->ID, false);
-        $this->plugin->filterContent('<p>Text</p>');
+        \apply_filters('the_content', '<p>Text</p>');
 
         self::assertSame(1, \WpTexyStubs::$wptexturizeCalls);
         self::assertSame(1, \WpTexyStubs::$wpautopCalls);
@@ -151,7 +151,7 @@ final class PluginContentTest extends TestCase
         $this->plugin->disableTypographyFilters();
         PostMeta::set($post->ID, false);
 
-        $this->plugin->filterContent('<p>Text</p>');
+        \apply_filters('the_content', '<p>Text</p>');
 
         self::assertSame(['wptexturize', 'wpautop'], \WpTexyStubs::$typographyOrder);
 
@@ -160,6 +160,12 @@ final class PluginContentTest extends TestCase
 
         self::assertContains('wptexturize', $callbacks);
         self::assertContains('wpautop', $callbacks);
+
+        $texturize = array_search('wptexturize', $callbacks, true);
+        $autop = array_search('wpautop', $callbacks, true);
+        self::assertIsInt($texturize);
+        self::assertIsInt($autop);
+        self::assertLessThan($autop, $texturize);
     }
 
     #[Test]
@@ -170,7 +176,7 @@ final class PluginContentTest extends TestCase
         $this->plugin->disableTypographyFilters();
         PostMeta::set($post->ID, false);
 
-        $this->plugin->filterContent('<p>Text</p>');
+        \apply_filters('the_content', '<p>Text</p>');
 
         self::assertSame(['wptexturize'], \WpTexyStubs::$typographyOrder);
 
@@ -189,7 +195,7 @@ final class PluginContentTest extends TestCase
         $this->plugin->disableTypographyFilters();
         PostMeta::set($post->ID, false);
 
-        $this->plugin->filterContent('<p>Text</p>');
+        \apply_filters('the_content', '<p>Text</p>');
 
         self::assertSame(['wpautop'], \WpTexyStubs::$typographyOrder);
 
@@ -198,6 +204,23 @@ final class PluginContentTest extends TestCase
 
         self::assertContains('wpautop', $callbacks);
         self::assertNotContains('wptexturize', $callbacks);
+    }
+
+    #[Test]
+    public function removedTypographyFiltersSkipRenderedTexyContent(): void
+    {
+        $this->texyPost();
+        $this->plugin->disableTypographyFilters();
+
+        \WpTexyStubs::$wptexturizeCalls = 0;
+        \WpTexyStubs::$wpautopCalls = 0;
+
+        $html = $this->plugin->filterContent('**ahoj**');
+        $html = $this->plugin->applyRemovedTypographyFilters($html);
+
+        self::assertStringContainsString('<strong>ahoj</strong>', $html);
+        self::assertSame(0, \WpTexyStubs::$wptexturizeCalls);
+        self::assertSame(0, \WpTexyStubs::$wpautopCalls);
     }
 
     #[Test]
@@ -211,7 +234,7 @@ final class PluginContentTest extends TestCase
         $this->plugin->disableTypographyFilters();
         PostMeta::set($post->ID, false);
 
-        $this->plugin->filterContent('<p>Text</p>');
+        \apply_filters('the_content', '<p>Text</p>');
 
         self::assertSame([], \WpTexyStubs::$typographyOrder);
 

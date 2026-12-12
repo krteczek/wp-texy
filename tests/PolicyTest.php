@@ -9,7 +9,6 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Texy\Texy;
 use WpTexy\Policy;
-use WpTexy\Renderer;
 
 final class PolicyTest extends TestCase
 {
@@ -122,7 +121,7 @@ final class PolicyTest extends TestCase
         $base = new Policy('trusted', ['*' => true, 'script' => false], true);
         $candidate = new Policy('trusted', ['*' => true, 'script' => false, 'table' => true], true);
 
-        self::assertTrue($candidate->isSubsetOf($base, Renderer::builtinSyntaxes()));
+        self::assertTrue($candidate->isSubsetOf($base));
     }
 
     #[Test]
@@ -135,7 +134,7 @@ final class PolicyTest extends TestCase
             true,
         );
 
-        self::assertFalse($candidate->isSubsetOf($base, Renderer::builtinSyntaxes()));
+        self::assertFalse($candidate->isSubsetOf($base));
 
         $granted = new Policy(
             'trusted',
@@ -143,7 +142,25 @@ final class PolicyTest extends TestCase
             true,
         );
 
-        self::assertTrue($granted->isSubsetOf($candidate, Renderer::builtinSyntaxes()));
+        self::assertTrue($granted->isSubsetOf($candidate));
+    }
+
+    #[Test]
+    public function customSyntaxDisabledInBaseDoesNotBlockWildcardCandidate(): void
+    {
+        $base = new Policy('trusted', ['*' => true, 'custom/example' => false], true);
+        $candidate = new Policy('trusted', ['*' => true], true);
+
+        self::assertTrue($candidate->isSubsetOf($base));
+    }
+
+    #[Test]
+    public function wildcardDoesNotReportCustomSyntaxAsEnabled(): void
+    {
+        $policy = new Policy('trusted', ['*' => true], true);
+
+        self::assertTrue($policy->syntaxEnabled('table'));
+        self::assertFalse($policy->syntaxEnabled('custom/example'));
     }
 
     #[Test]

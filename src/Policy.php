@@ -27,6 +27,23 @@ final class Policy
 
     public const IMAGE_SCHEMES = '~https?:~A';
 
+    /** @var list<string>|null */
+    private static ?array $builtinSyntaxes = null;
+
+    /**
+     * Vestavěné syntaxe Texy; wildcard `*` kryje jen tyto.
+     *
+     * @return list<string>
+     */
+    private static function builtinSyntaxes(): array
+    {
+        if (self::$builtinSyntaxes === null) {
+            self::$builtinSyntaxes = array_keys((new Texy())->allowedSyntax);
+        }
+
+        return self::$builtinSyntaxes;
+    }
+
     /**
      * @param array<string, bool>                   $allowedSyntax Mapa syntaxe => povoleno; klíč '*' = všechny.
      * @param bool|array<string, bool|list<string>> $allowedTags  true = vše, false = nic, jinak tag => atributy.
@@ -76,10 +93,20 @@ final class Policy
         $texy->urlPolicy->imagePattern = $this->imageSchemes;
     }
 
-    /** Je syntaxe v této politice povolená? */
-    public function syntaxEnabled(string $name): bool
+    /**
+     * Je syntaxe v této politice povolená? Wildcard kryje jen vestavěné.
+     *
+     * @param list<string>|null $builtinSyntaxes
+     */
+    public function syntaxEnabled(string $name, ?array $builtinSyntaxes = null): bool
     {
+        $builtinSyntaxes ??= self::builtinSyntaxes();
+
         if (($this->allowedSyntax['*'] ?? false) === true) {
+            if (!in_array($name, $builtinSyntaxes, true)) {
+                return $this->explicitlyEnabled($name);
+            }
+
             return ($this->allowedSyntax[$name] ?? true) === true;
         }
 
@@ -104,11 +131,12 @@ final class Policy
      * zúžit, nikdy rozšířit. URL vzory musí zůstat stejné, protože jejich
      * vzájemnou šíři nelze spolehlivě porovnat.
      *
-     * @param list<string> $builtinSyntaxes Vestavěné syntaxe Texy; wildcard
+     * @param list<string>|null $builtinSyntaxes Vestavěné syntaxe Texy; wildcard
      *        `*` je smí pokrýt, vlastní syntaxe musí být v $other výslovně.
      */
-    public function isSubsetOf(self $other, array $builtinSyntaxes = []): bool
+    public function isSubsetOf(self $other, ?array $builtinSyntaxes = null): bool
     {
+        $builtinSyntaxes ??= self::builtinSyntaxes();
         $builtin = array_flip($builtinSyntaxes);
 
         foreach ($this->allowedSyntax as $name => $enabled) {
