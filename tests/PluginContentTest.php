@@ -143,4 +143,82 @@ final class PluginContentTest extends TestCase
         self::assertContains('wptexturize', $callbacks);
         self::assertNotContains('wpautop', $callbacks);
     }
+
+    #[Test]
+    public function bothTypographyFiltersAreAppliedAndRestored(): void
+    {
+        $post = $this->texyPost();
+        $this->plugin->disableTypographyFilters();
+        PostMeta::set($post->ID, false);
+
+        $this->plugin->filterContent('<p>Text</p>');
+
+        self::assertSame(['wptexturize', 'wpautop'], \WpTexyStubs::$typographyOrder);
+
+        $this->plugin->restoreTypographyFilters();
+        $callbacks = array_column(\WpTexyStubs::$filters['the_content'] ?? [], 'callback');
+
+        self::assertContains('wptexturize', $callbacks);
+        self::assertContains('wpautop', $callbacks);
+    }
+
+    #[Test]
+    public function onlyWptexturizeIsAppliedAndRestored(): void
+    {
+        $post = $this->texyPost();
+        \WpTexyStubs::$notRemovedFilters = ['the_content|wpautop|10'];
+        $this->plugin->disableTypographyFilters();
+        PostMeta::set($post->ID, false);
+
+        $this->plugin->filterContent('<p>Text</p>');
+
+        self::assertSame(['wptexturize'], \WpTexyStubs::$typographyOrder);
+
+        $this->plugin->restoreTypographyFilters();
+        $callbacks = array_column(\WpTexyStubs::$filters['the_content'] ?? [], 'callback');
+
+        self::assertContains('wptexturize', $callbacks);
+        self::assertNotContains('wpautop', $callbacks);
+    }
+
+    #[Test]
+    public function onlyWpautopIsAppliedAndRestored(): void
+    {
+        $post = $this->texyPost();
+        \WpTexyStubs::$notRemovedFilters = ['the_content|wptexturize|10'];
+        $this->plugin->disableTypographyFilters();
+        PostMeta::set($post->ID, false);
+
+        $this->plugin->filterContent('<p>Text</p>');
+
+        self::assertSame(['wpautop'], \WpTexyStubs::$typographyOrder);
+
+        $this->plugin->restoreTypographyFilters();
+        $callbacks = array_column(\WpTexyStubs::$filters['the_content'] ?? [], 'callback');
+
+        self::assertContains('wpautop', $callbacks);
+        self::assertNotContains('wptexturize', $callbacks);
+    }
+
+    #[Test]
+    public function noTypographyFilterIsAppliedOrRestored(): void
+    {
+        $post = $this->texyPost();
+        \WpTexyStubs::$notRemovedFilters = [
+            'the_content|wptexturize|10',
+            'the_content|wpautop|10',
+        ];
+        $this->plugin->disableTypographyFilters();
+        PostMeta::set($post->ID, false);
+
+        $this->plugin->filterContent('<p>Text</p>');
+
+        self::assertSame([], \WpTexyStubs::$typographyOrder);
+
+        $this->plugin->restoreTypographyFilters();
+        $callbacks = array_column(\WpTexyStubs::$filters['the_content'] ?? [], 'callback');
+
+        self::assertNotContains('wptexturize', $callbacks);
+        self::assertNotContains('wpautop', $callbacks);
+    }
 }

@@ -187,7 +187,7 @@ Texy samo zpracovává odstavce a typografii, proto se na Texy obsah nesmí apli
 Implementace:
 
 - na požadavku s Texy příspěvkem (nebo na feedu) se filtry odpojí před během `the_content` a na `shutdown` se obnoví;
-- ostatní obsah na stejné stránce dostane `wptexturize` a `wpautop` ručně (`Plugin::applyTypographyIfRemoved()`), aby nepřišel o odstavce;
+- ostatní obsah na stejné stránce dostane ručně jen ty filtry, které WP Texy! skutečně odstranil (`wptexturize` a/nebo `wpautop` v původním pořadí), aby nepřišel o odstavce;
 - pro REST detail Texy příspěvku se filtry odpojí v `rest_pre_dispatch`.
 
 ### 6.6 Chyby
@@ -310,7 +310,7 @@ Obsah příspěvků se nesmí automaticky mazat ani převádět.
 Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
-- PHPUnit unit: 130 testů / 243 tvrzení (`phpunit.xml`);
+- PHPUnit unit: 134 testů / 255 tvrzení (`phpunit.xml`);
 - PHPUnit integrační: 8 testů / 37 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;

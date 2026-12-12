@@ -35,12 +35,6 @@ final class Plugin
 
     private Cache $cache;
 
-    /**
-     * Byly kvůli Texy příspěvku na stránce odpojeny wpautop/wptexturize?
-     * Ostatní obsah na stejné stránce je pak musí dostat ručně.
-     */
-    private bool $typographyFiltersRemoved = false;
-
     /** @var list<array{hook: string, callback: string, priority: int}> */
     private array $removedTypographyFilters = [];
 
@@ -345,9 +339,8 @@ final class Plugin
         $this->removedTypographyFilters = [];
         $this->removeTypographyFilter('the_content', 'wpautop', 10);
         $this->removeTypographyFilter('the_content', 'wptexturize', 10);
-        $this->typographyFiltersRemoved = $this->removedTypographyFilters !== [];
 
-        if ($this->typographyFiltersRemoved) {
+        if ($this->removedTypographyFilters !== []) {
             add_action('shutdown', [$this, 'restoreTypographyFilters']);
         }
     }
@@ -400,7 +393,6 @@ final class Plugin
         }
 
         $this->removedTypographyFilters = [];
-        $this->typographyFiltersRemoved = false;
     }
 
     /**
@@ -627,15 +619,19 @@ final class Plugin
      */
     private function applyTypographyIfRemoved(string $content): string
     {
-        if (!$this->typographyFiltersRemoved) {
+        if ($this->removedTypographyFilters === []) {
             return $content;
         }
 
-        if (function_exists('wptexturize')) {
+        $removed = array_column($this->removedTypographyFilters, 'callback');
+
+        // Zachovej pořadí standardních filtrů: wptexturize → wpautop.
+        // Aplikuj jen to, co WP Texy! skutečně odstranil.
+        if (in_array('wptexturize', $removed, true) && function_exists('wptexturize')) {
             $content = wptexturize($content);
         }
 
-        if (function_exists('wpautop')) {
+        if (in_array('wpautop', $removed, true) && function_exists('wpautop')) {
             $content = wpautop($content);
         }
 

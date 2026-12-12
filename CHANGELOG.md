@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `trusted` wildcard no longer enables custom syntaxes that are not explicitly granted; built-in syntaxes are unaffected.
 - A policy that narrows `p => true` to `p => ['class']` is accepted as a subset instead of being rejected.
 - Typography filter restoration now re-adds only filters WP Texy! actually removed.
+- Manually applied typography on other content now uses only the `wptexturize`/`wpautop` callbacks that WP Texy! actually removed, in the original order.
 
 ### Security
 

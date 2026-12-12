@@ -111,6 +111,9 @@ final class WpTexyStubs
 
     public static int $wpautopCalls = 0;
 
+    /** @var list<string>  Pořadí ručně aplikovaných typografických filtrů. */
+    public static array $typographyOrder = [];
+
     public static function reset(): void
     {
         self::$caps = [];
@@ -139,6 +142,7 @@ final class WpTexyStubs
         self::$deletedMetaKeys = [];
         self::$wptexturizeCalls = 0;
         self::$wpautopCalls = 0;
+        self::$typographyOrder = [];
     }
 }
 
@@ -337,6 +341,7 @@ function wp_verify_nonce(string $nonce, string|int $action = -1): mixed
 function wptexturize(string $text, bool $reset = false): string
 {
     WpTexyStubs::$wptexturizeCalls++;
+    WpTexyStubs::$typographyOrder[] = 'wptexturize';
 
     return $text;
 }
@@ -344,6 +349,7 @@ function wptexturize(string $text, bool $reset = false): string
 function wpautop(string $text, bool $br = true): string
 {
     WpTexyStubs::$wpautopCalls++;
+    WpTexyStubs::$typographyOrder[] = 'wpautop';
 
     return $text;
 }
