@@ -421,6 +421,50 @@ final class PluginIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function excerptWrappersKeepCoreFilterOrder(): void
+    {
+        $postId = $this->createPost('Text', ['post_excerpt' => '[wp_texy_test]']);
+        delete_post_meta($postId, '_wp_texy');
+
+        $post = get_post($postId);
+        self::assertInstanceOf(\WP_Post::class, $post);
+        $GLOBALS['post'] = $post;
+        setup_postdata($post);
+
+        add_shortcode('wp_texy_test', static fn (): string => '<span>shortcode</span>');
+        Plugin::instance()->disableExtraTypographyFilters(true);
+
+        try {
+            global $wp_filter;
+
+            $callbacks = array_keys($wp_filter['the_excerpt']->callbacks[10] ?? []);
+            $expected = array_values(array_intersect($callbacks, [
+                'wptexturize',
+                'convert_smilies',
+                'convert_chars',
+                'wpautop',
+                'shortcode_unautop',
+            ]));
+
+            self::assertSame([
+                'wptexturize',
+                'convert_smilies',
+                'convert_chars',
+                'wpautop',
+                'shortcode_unautop',
+            ], $expected);
+
+            $html = apply_filters('the_excerpt', '[wp_texy_test]');
+
+            self::assertStringNotContainsString('<p>[wp_texy_test]</p>', $html);
+        } finally {
+            Plugin::instance()->restoreExtraTypographyFilters();
+            remove_shortcode('wp_texy_test');
+            wp_reset_postdata();
+        }
+    }
+
+    #[Test]
     public function restoredTypographyFiltersKeepWptexturizeBeforeWpautop(): void
     {
         $postId = $this->createPost('Text');

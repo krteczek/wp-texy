@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Direct `Policy::applyTo()` now keeps custom syntaxes disabled under a wildcard unless they are explicitly granted.
 - A custom syntax that is explicitly disabled in the base policy no longer makes a wildcard-only candidate look broader than it is.
 - `the_excerpt`, `comment_text` and `term_description` no longer receive WordPress typography after Texy has already formatted their output.
+- Excerpt typography wrappers keep their original position among core priority-10 filters, preserving `shortcode_unautop` behavior.
 - Removed `wptexturize` is applied to non-Texy content at priority 9 and removed `wpautop` at priority 10, preserving the `wptexturize` → `wpautop` order.
 - Restoring typography filters now keeps `wptexturize` before `wpautop`.
 - Typography filter restoration now re-adds only filters WP Texy! actually removed.

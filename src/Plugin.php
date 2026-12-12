@@ -41,7 +41,7 @@ final class Plugin
     /** @var list<array{hook: string, callback: string, priority: int}> */
     private array $removedExtraTypographyFilters = [];
 
-    /** @var list<array{original: string, wrapper: string, priority: int}> */
+    /** @var list<array{key: int|string, original: mixed, wrapper: string, priority: int}> */
     private array $replacedExcerptFilters = [];
 
     private function __construct()
@@ -285,8 +285,7 @@ final class Plugin
             $this->removeExtraFilter('term_description', 'wpautop', 10);
         }
 
-        $this->replaceExcerptFilter('wptexturize', 'filterExcerptTexturize', 10);
-        $this->replaceExcerptFilter('wpautop', 'filterExcerptAutop', 10);
+        $this->replaceExcerptCallbacks();
 
         if ($this->removedExtraTypographyFilters !== [] || $this->replacedExcerptFilters !== []) {
             add_action('shutdown', [$this, 'restoreExtraTypographyFilters']);
@@ -304,18 +303,44 @@ final class Plugin
         }
     }
 
-    private function replaceExcerptFilter(string $callback, string $wrapper, int $priority): void
+    /**
+     * Nahradí jen funkci callbacku na původním místě, aby zůstalo zachované
+     * pořadí ostatních filtrů na stejné prioritě (zejména shortcode_unautop).
+     */
+    private function replaceExcerptCallbacks(): void
     {
-        if (!remove_filter('the_excerpt', $callback, $priority)) {
+        global $wp_filter;
+
+        $hook = $wp_filter['the_excerpt'] ?? null;
+
+        if (!$hook instanceof \WP_Hook || !isset($hook->callbacks[10])) {
             return;
         }
 
-        add_filter('the_excerpt', [$this, $wrapper], $priority);
-        $this->replacedExcerptFilters[] = [
-            'original' => $callback,
-            'wrapper' => $wrapper,
-            'priority' => $priority,
-        ];
+        foreach ($hook->callbacks[10] as $key => $entry) {
+            if (!is_array($entry) || !isset($entry['function'])) {
+                continue;
+            }
+
+            $wrapper = match ($entry['function']) {
+                'wptexturize' => 'filterExcerptTexturize',
+                'wpautop' => 'filterExcerptAutop',
+                default => null,
+            };
+
+            if ($wrapper === null) {
+                continue;
+            }
+
+            $this->replacedExcerptFilters[] = [
+                'key' => $key,
+                'original' => $entry['function'],
+                'wrapper' => $wrapper,
+                'priority' => 10,
+            ];
+
+            $hook->callbacks[10][$key]['function'] = [$this, $wrapper];
+        }
     }
 
     public function filterExcerptTexturize(string $excerpt): string
@@ -342,9 +367,16 @@ final class Plugin
 
     public function restoreExtraTypographyFilters(): void
     {
-        foreach ($this->replacedExcerptFilters as $filter) {
-            remove_filter('the_excerpt', [$this, $filter['wrapper']], $filter['priority']);
-            add_filter('the_excerpt', $filter['original'], $filter['priority']);
+        global $wp_filter;
+
+        $hook = $wp_filter['the_excerpt'] ?? null;
+
+        if ($hook instanceof \WP_Hook) {
+            foreach ($this->replacedExcerptFilters as $filter) {
+                if (isset($hook->callbacks[$filter['priority']][$filter['key']])) {
+                    $hook->callbacks[$filter['priority']][$filter['key']]['function'] = $filter['original'];
+                }
+            }
         }
 
         foreach ($this->removedExtraTypographyFilters as $filter) {

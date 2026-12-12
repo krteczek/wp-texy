@@ -188,7 +188,7 @@ Implementace:
 
 - na požadavku s Texy příspěvkem (nebo na feedu) se filtry odpojí před během `the_content` a na `shutdown` se obnoví;
 - ostatní obsah na stejné stránce dostane odebraný `wptexturize` na priority 9 a odebraný `wpautop` na priority 10, vždy v pořadí `wptexturize` → `wpautop`, aby nepřišel o odstavce;
-- u `the_excerpt` se core typografie nahradí wrappery, které pro Texy příspěvek nic neudělají a pro netexy příspěvek zavolají původní filtr;
+- u `the_excerpt` se core typografie nahradí wrappery přímo na původních místech priority 10, takže zůstane pořadí včetně `shortcode_unautop`; pro Texy příspěvek wrapper nic neudělá a pro netexy příspěvek zavolá původní filtr;
 - při zapnutých Texy komentářích a popisech termínů se odpovídající core typografie odstraní, protože plugin renderuje celý jejich obsah;
 - pro REST detail Texy příspěvku se filtry odpojí v `rest_pre_dispatch`.
 
@@ -313,7 +313,7 @@ Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
 - PHPUnit unit: 141 testů / 272 tvrzení (`phpunit.xml`);
-- PHPUnit integrační: 13 testů / 56 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
+- PHPUnit integrační: 14 testů / 59 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;
 - testy REST endpointu nejsou součástí WP Texy! (endpoint patří konzumentovi/editoru).

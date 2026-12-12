@@ -366,6 +366,12 @@ class WP_REST_Request
     }
 }
 
+class WP_Hook
+{
+    /** @var array<int, array<int|string, array{function: mixed, accepted_args: int}>> */
+    public array $callbacks = [];
+}
+
 class WP_Post
 {
     public int $ID = 0;
