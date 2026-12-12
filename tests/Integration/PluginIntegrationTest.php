@@ -454,9 +454,10 @@ final class PluginIntegrationTest extends TestCase
                 'shortcode_unautop',
             ], $expected);
 
-            $html = apply_filters('the_excerpt', '[wp_texy_test]');
+            $html = do_shortcode(apply_filters('the_excerpt', '[wp_texy_test]'));
 
-            self::assertStringNotContainsString('<p>[wp_texy_test]</p>', $html);
+            self::assertStringContainsString('<span>shortcode</span>', $html);
+            self::assertStringNotContainsString('<p><span>shortcode</span></p>', $html);
         } finally {
             Plugin::instance()->restoreExtraTypographyFilters();
             remove_shortcode('wp_texy_test');

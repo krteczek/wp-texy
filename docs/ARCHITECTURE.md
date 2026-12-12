@@ -313,7 +313,7 @@ Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
 - PHPUnit unit: 141 testů / 272 tvrzení (`phpunit.xml`);
-- PHPUnit integrační: 14 testů / 59 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
+- PHPUnit integrační: 14 testů / 60 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;
 - testy REST endpointu nejsou součástí WP Texy! (endpoint patří konzumentovi/editoru).
