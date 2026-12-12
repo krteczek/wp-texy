@@ -318,7 +318,9 @@ php tools/build-zip.php
 
 Výsledkem je `build/wp-texy.zip` s `texy.php`, `uninstall.php`, `src/`, `languages/`, `vendor/`, `readme.txt`, licencí a changelogem. Testy, dokumentace, PHPStan/PHPUnit konfigurace a vývojové balíčky se do ZIPu nekopírují.
 
-Workflow `.github/workflows/release.yml` se spouští na tag `v*`, ověří shodu tagu s verzí v pluginu, sestaví ZIP, zkontroluje `vendor/autoload.php`, nainstaluje balíček do čistého WordPressu a přiloží ZIP k GitHub Release.
+Build nejdřív ověří povinné soubory, runtime Texy a nepřítomnost vývojových závislostí, poté sestaví archiv deterministicky (pevné timestampy, seřazené položky) do dočasného adresáře. Předchozí ZIP se nahradí až po úspěšném ověření; při chybě zůstane zachovaný. `tools/check-package.php` kontroluje strukturu hotového archivu.
+
+Workflow `.github/workflows/release.yml` se spouští na tag `v*`, ověří shodu tagu s hlavičkou, konstantou `WP_TEXY_VERSION` i `Stable tag`, sestaví ZIP, zkontroluje jeho strukturu a determinismus, nainstaluje balíček do čistého WordPressu a přiloží ZIP k GitHub Release.
 
 ## 13. Testování a kvalita
 
@@ -329,6 +331,7 @@ Projekt používá PHP 8.4 a Texy 4.x.
 - PHPUnit integrační: 14 testů / 60 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;
+- package CI job sestaví ZIP, ověří strukturu, determinismus, čistou instalaci a vykreslení Texy;
 - testy REST endpointu nejsou součástí WP Texy! (endpoint patří konzumentovi/editoru).
 
 Integrační testy se spouští například:

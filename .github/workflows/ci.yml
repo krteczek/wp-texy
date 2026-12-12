@@ -84,3 +84,93 @@ jobs:
           WP_LOAD_PATH: /tmp/wp/wp-load.php
           WP_TEXY_REQUIRE_INTEGRATION: '1'
         run: vendor/bin/phpunit -c phpunit-integration.xml
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      WP_VERSION: '7.2'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+
+      - name: Install production dependencies
+        run: composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
+
+      - name: Build installable ZIP
+        run: php tools/build-zip.php
+
+      - name: Verify package structure
+        run: php tools/check-package.php build/wp-texy.zip
+
+      - name: Verify deterministic build
+        run: |
+          set -euo pipefail
+          php tools/build-zip.php
+          FIRST=$(sha256sum build/wp-texy.zip | awk '{print $1}')
+          sleep 1
+          php tools/build-zip.php
+          SECOND=$(sha256sum build/wp-texy.zip | awk '{print $1}')
+          test "$FIRST" = "$SECOND"
+
+      - name: Verify build failure preserves previous ZIP
+        run: |
+          set -euo pipefail
+          cp build/wp-texy.zip /tmp/wp-texy-previous.zip
+          restore() { mv readme.txt.audit-bak readme.txt 2>/dev/null || true; }
+          trap restore EXIT
+          mv readme.txt readme.txt.audit-bak
+          if php tools/build-zip.php; then
+            echo "Build měl selhat při chybějícím readme.txt."
+            exit 1
+          fi
+          restore
+          trap - EXIT
+          cmp /tmp/wp-texy-previous.zip build/wp-texy.zip
+
+      - name: Install WP-CLI
+        run: |
+          set -euo pipefail
+          curl -sS -o /usr/local/bin/wp https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+          chmod +x /usr/local/bin/wp
+
+      - name: Verify clean WordPress installation
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wp
+          wp core download --path=/tmp/wp --version="$WP_VERSION" --allow-root
+          wp config create --path=/tmp/wp --dbname=wordpress --dbuser=root --dbpass=root --dbhost=127.0.0.1:3306 --allow-root
+          wp core install --path=/tmp/wp --url=http://localhost --title="WP Texy package" --admin_user=admin --admin_password=password --admin_email=package@example.com --skip-email --allow-root
+          unzip -q build/wp-texy.zip -d /tmp/wp/wp-content/plugins/
+          wp plugin activate wp-texy --path=/tmp/wp --allow-root
+
+          cat > /tmp/wp-texy-smoke.php <<'PHP'
+          <?php
+          echo wp_texy_render('**ok**', ['author_id' => 0]);
+          PHP
+
+          OUTPUT=$(wp eval-file /tmp/wp-texy-smoke.php --path=/tmp/wp --allow-root)
+          grep -q '<strong>ok</strong>' <<<"$OUTPUT"

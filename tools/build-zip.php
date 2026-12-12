@@ -3,14 +3,18 @@
 declare(strict_types=1);
 
 /**
- * Sestaví instalační ZIP z aktuálního vendor/ (musí být nainstalovaný
- * s `composer install --no-dev --optimize-autoloader`).
+ * Sestaví instalační ZIP z produkčního vendor/.
+ *
+ * Before anything is written, the script validates all required inputs and
+ * that the vendor tree contains no development requirements. The archive is
+ * built in a temporary directory and replaces the previous ZIP only after a
+ * successful verification.
  */
 
 $root = dirname(__DIR__);
 $buildDir = $root . '/build';
-$stageDir = $buildDir . '/wp-texy';
 $zipPath = $buildDir . '/wp-texy.zip';
+$tempDir = null;
 
 /**
  * @param string $message
@@ -34,13 +38,13 @@ function removeTree(string $path): void
 
     foreach ($iterator as $item) {
         if ($item->isDir()) {
-            rmdir($item->getPathname());
+            @rmdir($item->getPathname());
         } else {
-            unlink($item->getPathname());
+            @unlink($item->getPathname());
         }
     }
 
-    rmdir($path);
+    @rmdir($path);
 }
 
 /**
@@ -83,74 +87,254 @@ function copyTree(string $source, string $target, array $excludeTopLevel = []): 
     }
 }
 
-if (!is_file($root . '/vendor/autoload.php')) {
-    fail('Chybí vendor/autoload.php. Spusť composer install --no-dev --optimize-autoloader.');
-}
+/**
+ * @param array<string, string> $files Map of archive path => source path.
+ */
+function writeDeterministicZip(string $path, array $files): void
+{
+    ksort($files, SORT_STRING);
 
-if (is_dir($root . '/vendor/phpunit') || is_dir($root . '/vendor/phpstan')) {
-    fail('vendor/ obsahuje vývojové závislosti. Spusť composer install --no-dev --optimize-autoloader.');
-}
+    $body = '';
+    $central = '';
+    $offset = 0;
+    $dosDate = 0x21; // 1980-01-01
+    $dosTime = 0;
 
-if (!class_exists(PharData::class)) {
-    fail('PHP rozšíření Phar není dostupné.');
-}
+    foreach ($files as $name => $source) {
+        $data = file_get_contents($source);
 
-removeTree($buildDir);
+        if ($data === false) {
+            fail('Nelze přečíst ' . $source);
+        }
 
-if (!mkdir($stageDir, 0777, true) && !is_dir($stageDir)) {
-    fail('Nelze vytvořit ' . $stageDir);
-}
+        $crc = crc32($data);
+        $size = strlen($data);
+        $nameLength = strlen($name);
 
-foreach (['texy.php', 'uninstall.php', 'index.php', 'readme.txt', 'LICENSE', 'CHANGELOG.md'] as $file) {
-    if (!copy($root . '/' . $file, $stageDir . '/' . $file)) {
-        fail('Nelze zkopírovat ' . $file);
+        $local = pack(
+            'VvvvvvVVVvv',
+            0x04034b50,
+            20,
+            0,
+            0,
+            $dosTime,
+            $dosDate,
+            $crc,
+            $size,
+            $size,
+            $nameLength,
+            0,
+        ) . $name . $data;
+
+        $central .= pack(
+            'VvvvvvvVVVvvvvvVV',
+            0x02014b50,
+            20,
+            20,
+            0,
+            0,
+            $dosTime,
+            $dosDate,
+            $crc,
+            $size,
+            $size,
+            $nameLength,
+            0,
+            0,
+            0,
+            0,
+            0,
+            $offset,
+        ) . $name;
+
+        $body .= $local;
+        $offset += strlen($local);
     }
-}
 
-foreach (['src', 'languages', 'vendor'] as $directory) {
-    copyTree(
-        $root . '/' . $directory,
-        $stageDir . '/' . $directory,
-        $directory === 'vendor' ? ['bin'] : [],
+    $centralOffset = $offset;
+    $body .= $central;
+    $body .= pack(
+        'VvvvvVVv',
+        0x06054b50,
+        0,
+        0,
+        count($files),
+        count($files),
+        strlen($central),
+        $centralOffset,
+        0,
     );
-}
 
-if (!is_file($stageDir . '/vendor/autoload.php')) {
-    fail('Staging neobsahuje vendor/autoload.php.');
-}
-
-$zip = new PharData($zipPath, 0, null, Phar::ZIP);
-
-$iterator = new RecursiveIteratorIterator(
-    new RecursiveDirectoryIterator($stageDir, FilesystemIterator::SKIP_DOTS),
-    RecursiveIteratorIterator::SELF_FIRST,
-);
-
-foreach ($iterator as $item) {
-    if ($item->isDir()) {
-        continue;
-    }
-
-    $relative = str_replace('\\', '/', substr($item->getPathname(), strlen($buildDir) + 1));
-
-    try {
-        $zip->addFile($item->getPathname(), $relative);
-    } catch (Throwable $e) {
-        fail('Nelze přidat do ZIP: ' . $relative . ' (' . $e->getMessage() . ')');
+    if (file_put_contents($path, $body) === false) {
+        fail('Nelze zapsat ' . $path);
     }
 }
 
-unset($zip);
+function validateInputs(string $root): void
+{
+    $files = [
+        'texy.php',
+        'uninstall.php',
+        'index.php',
+        'readme.txt',
+        'LICENSE',
+        'CHANGELOG.md',
+        'vendor/autoload.php',
+        'vendor/texy/texy/src/Texy.php',
+    ];
 
-$verify = new PharData($zipPath);
+    foreach ($files as $file) {
+        if (!is_file($root . '/' . $file)) {
+            fail('Chybí povinný soubor: ' . $file);
+        }
+    }
 
-foreach (['wp-texy/vendor/autoload.php', 'wp-texy/texy.php', 'wp-texy/uninstall.php'] as $required) {
-    if (!$verify->offsetExists($required)) {
-        fail('ZIP neobsahuje ' . $required);
+    foreach (['src', 'languages', 'vendor'] as $directory) {
+        if (!is_dir($root . '/' . $directory)) {
+            fail('Chybí povinný adresář: ' . $directory);
+        }
+    }
+
+    $installedFile = $root . '/vendor/composer/installed.php';
+
+    if (!is_file($installedFile)) {
+        fail('Chybí vendor/composer/installed.php; spusť composer install --no-dev.');
+    }
+
+    $installed = require $installedFile;
+
+    if (!is_array($installed) || !isset($installed['versions']) || !is_array($installed['versions'])) {
+        fail('vendor/composer/installed.php nemá očekávanou strukturu.');
+    }
+
+    foreach ($installed['versions'] as $name => $package) {
+        if (is_array($package) && ($package['dev_requirement'] ?? false) === true) {
+            fail('vendor/ obsahuje vývojovou závislost: ' . $name . '. Spusť composer install --no-dev.');
+        }
     }
 }
 
-unset($verify);
+function buildArchive(string $root, string $tempDir): string
+{
+    $stageDir = $tempDir . '/wp-texy';
+    $zipPath = $tempDir . '/wp-texy.zip';
 
-echo 'Vytvořeno: ' . $zipPath . PHP_EOL;
-echo 'Velikost: ' . number_format((int) filesize($zipPath)) . " B\n";
+    if (!mkdir($stageDir, 0777, true) && !is_dir($stageDir)) {
+        fail('Nelze vytvořit ' . $stageDir);
+    }
+
+    foreach (['texy.php', 'uninstall.php', 'index.php', 'readme.txt', 'LICENSE', 'CHANGELOG.md'] as $file) {
+        if (!copy($root . '/' . $file, $stageDir . '/' . $file)) {
+            fail('Nelze zkopírovat ' . $file);
+        }
+    }
+
+    foreach (['src', 'languages', 'vendor'] as $directory) {
+        copyTree(
+            $root . '/' . $directory,
+            $stageDir . '/' . $directory,
+            $directory === 'vendor' ? ['bin'] : [],
+        );
+    }
+
+    if (!is_file($stageDir . '/vendor/autoload.php')) {
+        fail('Staging neobsahuje vendor/autoload.php.');
+    }
+
+    $files = [];
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($stageDir, FilesystemIterator::SKIP_DOTS),
+    );
+
+    foreach ($iterator as $item) {
+        if ($item->isDir()) {
+            continue;
+        }
+
+        $relative = str_replace('\\', '/', substr($item->getPathname(), strlen($tempDir) + 1));
+        $files[$relative] = $item->getPathname();
+    }
+
+    writeDeterministicZip($zipPath, $files);
+
+    if (!class_exists(PharData::class)) {
+        fail('PHP rozšíření Phar není dostupné pro ověření ZIPu.');
+    }
+
+    $verify = new PharData($zipPath);
+
+    foreach (['wp-texy/vendor/autoload.php', 'wp-texy/vendor/texy/texy/src/Texy.php', 'wp-texy/texy.php', 'wp-texy/uninstall.php'] as $required) {
+        if (!$verify->offsetExists($required)) {
+            fail('ZIP neobsahuje ' . $required);
+        }
+    }
+
+    unset($verify);
+
+    return $zipPath;
+}
+
+function main(string $root, string $buildDir, string $zipPath): void
+{
+    global $tempDir;
+
+    validateInputs($root);
+
+    if (file_exists($buildDir) && !is_dir($buildDir)) {
+        fail('build/ existuje, ale není adresář.');
+    }
+
+    $tempDir = $root . '/.build-tmp-' . bin2hex(random_bytes(6));
+
+    if (!mkdir($tempDir, 0777, true) && !is_dir($tempDir)) {
+        fail('Nelze vytvořit dočasný adresář.');
+    }
+
+    $tempZip = buildArchive($root, $tempDir);
+
+    if (!is_dir($buildDir) && !mkdir($buildDir, 0777, true) && !is_dir($buildDir)) {
+        fail('Nelze vytvořit build/.');
+    }
+
+    $backup = null;
+
+    if (is_file($zipPath)) {
+        $backup = $zipPath . '.previous-' . bin2hex(random_bytes(4));
+
+        if (!rename($zipPath, $backup)) {
+            fail('Nelze zálohovat předchozí ZIP.');
+        }
+    }
+
+    if (!rename($tempZip, $zipPath)) {
+        if ($backup !== null) {
+            @rename($backup, $zipPath);
+        }
+
+        fail('Nelze nahradit výsledný ZIP.');
+    }
+
+    if ($backup !== null) {
+        @unlink($backup);
+    }
+
+    $oldStage = $buildDir . '/wp-texy';
+
+    if (is_dir($oldStage)) {
+        removeTree($oldStage);
+    }
+
+    removeTree($tempDir);
+    $tempDir = null;
+
+    echo 'Vytvořeno: ' . $zipPath . PHP_EOL;
+    echo 'Velikost: ' . number_format((int) filesize($zipPath)) . " B\n";
+}
+
+register_shutdown_function(static function () use (&$tempDir): void {
+    if (is_string($tempDir) && $tempDir !== '') {
+        removeTree($tempDir);
+    }
+});
+
+main($root, $buildDir, $zipPath);

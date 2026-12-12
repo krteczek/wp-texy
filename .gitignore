@@ -1,5 +1,6 @@
 /vendor/
 /build/
+/.build-tmp-*/
 .phpunit.cache/
 .phpunit.integration.cache/
 .phpstan/cache/
