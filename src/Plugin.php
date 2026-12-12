@@ -38,6 +38,12 @@ final class Plugin
     /** @var list<array{hook: string, callback: string, priority: int}> */
     private array $removedTypographyFilters = [];
 
+    /** @var list<array{hook: string, callback: string, priority: int}> */
+    private array $removedExtraTypographyFilters = [];
+
+    /** @var list<array{original: string, wrapper: string, priority: int}> */
+    private array $replacedExcerptFilters = [];
+
     private function __construct()
     {
         $this->settings = new Settings();
@@ -74,6 +80,7 @@ final class Plugin
         add_action('init', [$this, 'loadTextdomain']);
         add_action('init', [$this, 'maybeUpgrade'], 1);
         add_action('init', [$this, 'maybeDisableKses'], 99);
+        add_action('init', [$this, 'disableExtraTypographyFilters'], 99);
         add_action('plugins_loaded', [$this, 'announce']);
         add_action('wp', [$this, 'disableTypographyFilters'], 1);
         add_filter('the_content', [$this, 'filterContent'], 9);
@@ -257,6 +264,95 @@ final class Plugin
         }
 
         return $this->renderGuestContent($description);
+    }
+
+    /**
+     * Ostatní Texy výstupy nesmí projít WordPress typografií dvakrát.
+     */
+    public function disableExtraTypographyFilters(bool $force = false): void
+    {
+        if (!$force && ($this->removedExtraTypographyFilters !== [] || $this->replacedExcerptFilters !== [])) {
+            return;
+        }
+
+        if ($this->settings->get('comments') === true) {
+            $this->removeExtraFilter('comment_text', 'wptexturize', 10);
+            $this->removeExtraFilter('comment_text', 'wpautop', 30);
+        }
+
+        if ($this->settings->get('terms') === true) {
+            $this->removeExtraFilter('term_description', 'wptexturize', 10);
+            $this->removeExtraFilter('term_description', 'wpautop', 10);
+        }
+
+        $this->replaceExcerptFilter('wptexturize', 'filterExcerptTexturize', 10);
+        $this->replaceExcerptFilter('wpautop', 'filterExcerptAutop', 10);
+
+        if ($this->removedExtraTypographyFilters !== [] || $this->replacedExcerptFilters !== []) {
+            add_action('shutdown', [$this, 'restoreExtraTypographyFilters']);
+        }
+    }
+
+    private function removeExtraFilter(string $hook, string $callback, int $priority): void
+    {
+        if (remove_filter($hook, $callback, $priority)) {
+            $this->removedExtraTypographyFilters[] = [
+                'hook' => $hook,
+                'callback' => $callback,
+                'priority' => $priority,
+            ];
+        }
+    }
+
+    private function replaceExcerptFilter(string $callback, string $wrapper, int $priority): void
+    {
+        if (!remove_filter('the_excerpt', $callback, $priority)) {
+            return;
+        }
+
+        add_filter('the_excerpt', [$this, $wrapper], $priority);
+        $this->replacedExcerptFilters[] = [
+            'original' => $callback,
+            'wrapper' => $wrapper,
+            'priority' => $priority,
+        ];
+    }
+
+    public function filterExcerptTexturize(string $excerpt): string
+    {
+        $post = get_post();
+
+        if ($post instanceof \WP_Post && PostMeta::isTexy($post->ID)) {
+            return $excerpt;
+        }
+
+        return function_exists('wptexturize') ? wptexturize($excerpt) : $excerpt;
+    }
+
+    public function filterExcerptAutop(string $excerpt): string
+    {
+        $post = get_post();
+
+        if ($post instanceof \WP_Post && PostMeta::isTexy($post->ID)) {
+            return $excerpt;
+        }
+
+        return function_exists('wpautop') ? wpautop($excerpt) : $excerpt;
+    }
+
+    public function restoreExtraTypographyFilters(): void
+    {
+        foreach ($this->replacedExcerptFilters as $filter) {
+            remove_filter('the_excerpt', [$this, $filter['wrapper']], $filter['priority']);
+            add_filter('the_excerpt', $filter['original'], $filter['priority']);
+        }
+
+        foreach ($this->removedExtraTypographyFilters as $filter) {
+            add_filter($filter['hook'], $filter['callback'], $filter['priority']);
+        }
+
+        $this->replacedExcerptFilters = [];
+        $this->removedExtraTypographyFilters = [];
     }
 
     /**

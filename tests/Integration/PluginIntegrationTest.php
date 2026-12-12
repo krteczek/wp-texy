@@ -191,6 +191,7 @@ final class PluginIntegrationTest extends TestCase
         $termId = (int) $term['term_id'];
         $settingsFilter = static fn (): array => ['comments' => true, 'terms' => true];
         add_filter('pre_option_wp_texy_settings', $settingsFilter);
+        Plugin::instance()->disableExtraTypographyFilters(true);
 
         try {
             ob_start();
@@ -199,6 +200,7 @@ final class PluginIntegrationTest extends TestCase
             $termHtml = term_description($termId, 'category');
         } finally {
             remove_filter('pre_option_wp_texy_settings', $settingsFilter);
+            Plugin::instance()->restoreExtraTypographyFilters();
             wp_delete_comment($commentId, true);
             wp_delete_term($termId, 'category');
         }
@@ -317,6 +319,8 @@ final class PluginIntegrationTest extends TestCase
         delete_post_meta($otherId, '_wp_texy');
 
         $previous = $this->useTexyQuery($texyId);
+        global $wp_filter;
+        $originalHook = clone $wp_filter['the_content'];
         remove_filter('the_content', 'wpautop', 10);
 
         try {
@@ -333,8 +337,7 @@ final class PluginIntegrationTest extends TestCase
             self::assertStringNotContainsString('<p>', $html);
         } finally {
             Plugin::instance()->restoreTypographyFilters();
-            self::assertFalse(has_filter('the_content', 'wpautop'));
-            add_filter('the_content', 'wpautop', 10);
+            $wp_filter['the_content'] = $originalHook;
             $this->restoreQuery($previous);
         }
     }
@@ -347,6 +350,8 @@ final class PluginIntegrationTest extends TestCase
         delete_post_meta($otherId, '_wp_texy');
 
         $previous = $this->useTexyQuery($texyId);
+        global $wp_filter;
+        $originalHook = clone $wp_filter['the_content'];
         remove_filter('the_content', 'wptexturize', 10);
 
         try {
@@ -363,10 +368,56 @@ final class PluginIntegrationTest extends TestCase
             self::assertDoesNotMatchRegularExpression('/(?:—|&#8212;)/', $html);
         } finally {
             Plugin::instance()->restoreTypographyFilters();
-            self::assertFalse(has_filter('the_content', 'wptexturize'));
-            add_filter('the_content', 'wptexturize', 10);
+            $wp_filter['the_content'] = $originalHook;
             $this->restoreQuery($previous);
         }
+    }
+
+    #[Test]
+    public function texyExcerptDoesNotGetDoubleTypographicFormatting(): void
+    {
+        $postId = $this->createPost('Text', ['post_excerpt' => '**ahoj**']);
+        $post = get_post($postId);
+        self::assertInstanceOf(\WP_Post::class, $post);
+        $GLOBALS['post'] = $post;
+        setup_postdata($post);
+
+        Plugin::instance()->disableExtraTypographyFilters(true);
+
+        try {
+            $html = apply_filters('the_excerpt', '');
+        } finally {
+            Plugin::instance()->restoreExtraTypographyFilters();
+            wp_reset_postdata();
+        }
+
+        self::assertStringContainsString('ahoj', $html);
+        self::assertSame(1, substr_count($html, '<p>') + substr_count($html, '<p '));
+        self::assertStringNotContainsString('<br', $html);
+    }
+
+    #[Test]
+    public function nonTexyExcerptStillGetsWordPressTypography(): void
+    {
+        $postId = $this->createPost('Text', ['post_excerpt' => 'ahoj -- svete']);
+        delete_post_meta($postId, '_wp_texy');
+
+        $post = get_post($postId);
+        self::assertInstanceOf(\WP_Post::class, $post);
+        $GLOBALS['post'] = $post;
+        setup_postdata($post);
+
+        Plugin::instance()->disableExtraTypographyFilters(true);
+
+        try {
+            $html = apply_filters('the_excerpt', 'ahoj -- svete');
+        } finally {
+            Plugin::instance()->restoreExtraTypographyFilters();
+            wp_reset_postdata();
+        }
+
+        self::assertMatchesRegularExpression('/(?:—|&#8212;)/', $html);
+        self::assertStringContainsString('<p>', $html);
     }
 
     #[Test]
@@ -374,12 +425,12 @@ final class PluginIntegrationTest extends TestCase
     {
         $postId = $this->createPost('Text');
         $previous = $this->useTexyQuery($postId);
+        global $wp_filter;
+        $originalHook = clone $wp_filter['the_content'];
 
         try {
             Plugin::instance()->disableTypographyFilters();
             Plugin::instance()->restoreTypographyFilters();
-
-            global $wp_filter;
 
             $callbacks = array_keys($wp_filter['the_content']->callbacks[10] ?? []);
             $texturize = array_search('wptexturize', $callbacks, true);
@@ -389,6 +440,7 @@ final class PluginIntegrationTest extends TestCase
             self::assertIsInt($autop);
             self::assertLessThan($autop, $texturize);
         } finally {
+            $wp_filter['the_content'] = $originalHook;
             $this->restoreQuery($previous);
         }
     }

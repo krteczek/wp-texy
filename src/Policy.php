@@ -72,7 +72,16 @@ final class Policy
         $allowAll = ($syntax['*'] ?? false) === true;
         unset($syntax['*']);
 
-        $texy->allowedSyntax = array_fill_keys(array_keys($texy->allowedSyntax), $allowAll);
+        $builtin = array_flip(self::builtinSyntaxes());
+        $allowed = [];
+
+        foreach (array_keys($texy->allowedSyntax) as $name) {
+            // Wildcard povoluje jen vestavěné syntaxe; vlastní musí být
+            // výslovně v mapě politiky (typicky přes wp_texy_grants).
+            $allowed[$name] = $allowAll && isset($builtin[$name]);
+        }
+
+        $texy->allowedSyntax = $allowed;
 
         foreach ($syntax as $name => $enabled) {
             if (!array_key_exists($name, $texy->allowedSyntax)) {

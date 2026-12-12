@@ -7,6 +7,7 @@ namespace WpTexy\Tests;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Texy\Nodes\TextNode;
 use Texy\Texy;
 use WpTexy\Policy;
 
@@ -161,6 +162,32 @@ final class PolicyTest extends TestCase
 
         self::assertTrue($policy->syntaxEnabled('table'));
         self::assertFalse($policy->syntaxEnabled('custom/example'));
+    }
+
+    #[Test]
+    public function applyToWildcardDoesNotEnableCustomSyntax(): void
+    {
+        $texy = new Texy();
+        $texy->addInlineSyntax(
+            'test/custom',
+            '~@@(.+?)@@~',
+            static fn (mixed $context, array $matches): TextNode => new TextNode((string) ($matches[1] ?? '')),
+        );
+
+        $policy = new Policy('trusted', ['*' => true, 'script' => false], true);
+        $policy->applyTo($texy);
+
+        self::assertTrue($texy->allowedSyntax['table']);
+        self::assertFalse($texy->allowedSyntax['test/custom']);
+
+        $granted = new Policy(
+            'trusted',
+            ['*' => true, 'script' => false, 'test/custom' => true],
+            true,
+        );
+        $granted->applyTo($texy);
+
+        self::assertTrue($texy->allowedSyntax['test/custom']);
     }
 
     #[Test]
