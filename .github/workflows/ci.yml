@@ -166,6 +166,14 @@ jobs:
           trap - EXIT
           cmp /tmp/wp-texy-before-replace.zip build/wp-texy.zip
 
+      - name: Upload installable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp-texy-test-build
+          path: build/wp-texy.zip
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Install WP-CLI
         run: |
           set -euo pipefail
