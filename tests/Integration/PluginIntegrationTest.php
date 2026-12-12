@@ -176,62 +176,98 @@ final class PluginIntegrationTest extends TestCase
     #[Test]
     public function cacheIsNotUsedWhenCustomSyntaxHasNoFingerprint(): void
     {
-        $postId = $this->createPost('"ahoj"');
-        $plugin = Plugin::instance();
-        $plugin->ensurePolicy($postId);
-
-        $before = get_post_meta($postId, '_wp_texy_html', true);
-        self::assertIsString($before);
-        self::assertStringContainsString('„ahoj“', $before);
-
-        $post = get_post($postId);
-        self::assertInstanceOf(\WP_Post::class, $post);
-        $GLOBALS['post'] = $post;
-
-        $registrar = static function (\Texy\Texy $texy): void {
-            $texy->config->typography = false;
-        };
-        $syntaxFilter = static fn (array $registrars): array => [...$registrars, $registrar];
-        add_filter('wp_texy_syntaxes', $syntaxFilter);
+        $localeFilter = static fn (): string => 'cs_CZ';
+        add_filter('locale', $localeFilter);
 
         try {
-            $html = $plugin->filterContent('"ahoj"');
+            $postId = $this->createPost('"ahoj"');
+            $plugin = Plugin::instance();
+            $plugin->ensurePolicy($postId);
+
+            $before = get_post_meta($postId, '_wp_texy_html', true);
+            self::assertIsString($before);
+            self::assertStringContainsString('„ahoj“', $before);
+
+            $post = get_post($postId);
+            self::assertInstanceOf(\WP_Post::class, $post);
+            $GLOBALS['post'] = $post;
+
+            $registrar = static function (\Texy\Texy $texy): void {
+                $texy->config->typography = false;
+            };
+            $syntaxFilter = static fn (array $registrars): array => [...$registrars, $registrar];
+            add_filter('wp_texy_syntaxes', $syntaxFilter);
+
+            try {
+                $html = $plugin->filterContent('"ahoj"');
+            } finally {
+                remove_filter('wp_texy_syntaxes', $syntaxFilter);
+            }
+
+            self::assertNotSame($before, $html);
+            self::assertStringContainsString('"ahoj"', $html);
+            self::assertStringNotContainsString('„ahoj“', $html);
         } finally {
-            remove_filter('wp_texy_syntaxes', $syntaxFilter);
+            remove_filter('locale', $localeFilter);
             wp_reset_postdata();
         }
-
-        self::assertStringContainsString('"ahoj"', $html);
-        self::assertStringNotContainsString('„ahoj“', $html);
     }
 
     #[Test]
     public function changingSyntaxFingerprintInvalidatesCache(): void
     {
-        $postId = $this->createPost('**ahoj**');
-        $plugin = Plugin::instance();
-        $plugin->ensurePolicy($postId);
+        $localeFilter = static fn (): string => 'cs_CZ';
+        add_filter('locale', $localeFilter);
 
-        $old = get_post_meta($postId, '_wp_texy_html_fingerprint', true);
-        self::assertIsString($old);
+        $fingerprint = 'v1';
+        $renders = 0;
 
-        $post = get_post($postId);
-        self::assertInstanceOf(\WP_Post::class, $post);
-        $GLOBALS['post'] = $post;
+        $registrar = static function (\Texy\Texy $texy) use (&$renders, &$fingerprint): void {
+            $renders++;
+            $texy->config->typography = $fingerprint === 'v2';
+        };
+        $syntaxFilter = static fn (array $registrars): array => [...$registrars, $registrar];
+        $fingerprintFilter = static function () use (&$fingerprint): string {
+            return $fingerprint;
+        };
 
-        $fingerprintFilter = static fn (): string => 'v1';
+        add_filter('wp_texy_syntaxes', $syntaxFilter);
         add_filter('wp_texy_syntaxes_fingerprint', $fingerprintFilter);
 
         try {
-            $plugin->filterContent('**ahoj**');
+            $postId = $this->createPost('"ahoj"');
+            $plugin = Plugin::instance();
+
+            $post = get_post($postId);
+            self::assertInstanceOf(\WP_Post::class, $post);
+            $GLOBALS['post'] = $post;
+
+            $first = $plugin->filterContent('"ahoj"');
+            self::assertSame(1, $renders);
+            self::assertStringNotContainsString('„ahoj“', $first);
+
+            $fingerprintV1 = get_post_meta($postId, '_wp_texy_html_fingerprint', true);
+            self::assertIsString($fingerprintV1);
+
+            $second = $plugin->filterContent('"ahoj"');
+            self::assertSame(1, $renders);
+            self::assertSame($first, $second);
+
+            $fingerprint = 'v2';
+            $third = $plugin->filterContent('"ahoj"');
+
+            self::assertSame(2, $renders);
+            self::assertStringContainsString('„ahoj“', $third);
+            self::assertNotSame($first, $third);
+
+            $fingerprintV2 = get_post_meta($postId, '_wp_texy_html_fingerprint', true);
+            self::assertIsString($fingerprintV2);
+            self::assertNotSame($fingerprintV1, $fingerprintV2);
         } finally {
+            remove_filter('wp_texy_syntaxes', $syntaxFilter);
             remove_filter('wp_texy_syntaxes_fingerprint', $fingerprintFilter);
+            remove_filter('locale', $localeFilter);
             wp_reset_postdata();
         }
-
-        $new = get_post_meta($postId, '_wp_texy_html_fingerprint', true);
-
-        self::assertIsString($new);
-        self::assertNotSame($old, $new);
     }
 }

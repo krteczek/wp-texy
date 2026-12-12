@@ -263,7 +263,9 @@ Ukládá se do post meta:
 
 Otisk obsahuje zdrojový text, politiku, locale, konfiguraci renderu, verzi Texy, verzi pluginu, epochu, formát cache a **fingerprint vlastních syntaxí**. Při neshodě se HTML nikdy nepoužije.
 
-Vlastní syntaxe z `wp_texy_syntaxes` musí dodat stabilní verzi filtrem `wp_texy_syntaxes_fingerprint`; změna verze invaliduje cache. WP Texy! closures nehashuje. Pokud jsou vlastní syntaxe zaregistrované a fingerprint chybí nebo není string, cache se pro daný request nepoužije (nečte se ani nezapisuje) a stará cache se zahodí.
+Vlastní syntaxe z `wp_texy_syntaxes` musí dodat stabilní verzi filtrem `wp_texy_syntaxes_fingerprint`; změna verze invaliduje cache. WP Texy! closures nehashuje. Pokud jsou vlastní syntaxe zaregistrované a fingerprint chybí nebo není string, cache se pro daný request nepoužije (nečte se ani nezapisuje). Při `ensurePolicy()` (uložení příspěvku) se stará cache fyzicky zahodí; běžný `filterContent()` ji pouze obejde a vyrenderuje obsah znovu.
+
+Filtry `wp_texy_syntaxes` a `wp_texy_syntaxes_fingerprint` musí být v rámci jednoho requestu deterministické.
 
 Invalidace:
 
@@ -309,7 +311,7 @@ Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
 - PHPUnit unit: 124 testů / 233 tvrzení (`phpunit.xml`);
-- PHPUnit integrační: 8 testů / 29 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
+- PHPUnit integrační: 8 testů / 37 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;
 - testy REST endpointu nejsou součástí WP Texy! (endpoint patří konzumentovi/editoru).
