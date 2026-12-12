@@ -240,7 +240,7 @@ Payload obsahuje `api_version`, `profile_id`, `policy_version`, `is_texy`, `allo
 
 Plugin oznamuje dostupnost API akcí `wp_texy_loaded` a konstantou `WP_TEXY_API_VERSION`. Verze API je nezávislá na verzi pluginu.
 
-Filtr `wp_texy_policy` (jen zúžení), `wp_texy_grants` a registr `wp_texy_syntaxes` jsou implementované.
+Filtr `wp_texy_policy` (jen zúžení), `wp_texy_grants` a registr `wp_texy_syntaxes` jsou implementované. Validace zúžení bere wildcard `*` jako pokrytí pouze vestavěných syntaxí; vlastní syntaxe musí být v základní politice výslovně.
 
 `wp_texy_syntaxes` vrací seznam callable `function (Texy $texy): void`, které zaregistrují vlastní inline/block syntaxi. Registrují se **před** aplikací politiky, takže je politika může jen povolit nebo zakázat; bez záznamu v `wp_texy_grants` zůstávají vypnuté. Pro cache musí rozšíření dodat stabilní verzi filtrem `wp_texy_syntaxes_fingerprint`.
 
@@ -310,7 +310,7 @@ Obsah příspěvků se nesmí automaticky mazat ani převádět.
 Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
-- PHPUnit unit: 134 testů / 255 tvrzení (`phpunit.xml`);
+- PHPUnit unit: 137 testů / 260 tvrzení (`phpunit.xml`);
 - PHPUnit integrační: 8 testů / 37 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;

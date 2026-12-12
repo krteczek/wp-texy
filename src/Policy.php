@@ -103,9 +103,14 @@ final class Policy
      * Slouží k validaci filtru `wp_texy_policy`: filtr smí politiku jen
      * zúžit, nikdy rozšířit. URL vzory musí zůstat stejné, protože jejich
      * vzájemnou šíři nelze spolehlivě porovnat.
+     *
+     * @param list<string> $builtinSyntaxes Vestavěné syntaxe Texy; wildcard
+     *        `*` je smí pokrýt, vlastní syntaxe musí být v $other výslovně.
      */
-    public function isSubsetOf(self $other): bool
+    public function isSubsetOf(self $other, array $builtinSyntaxes = []): bool
     {
+        $builtin = array_flip($builtinSyntaxes);
+
         foreach ($this->allowedSyntax as $name => $enabled) {
             if ($enabled !== true) {
                 continue;
@@ -126,7 +131,12 @@ final class Policy
                 continue;
             }
 
-            if (!$other->syntaxEnabled($name)) {
+            if (isset($builtin[$name])) {
+                if (!$other->syntaxEnabled($name)) {
+                    return false;
+                }
+            } elseif (!$other->explicitlyEnabled($name)) {
+                // Vlastní syntaxe nesmí projít jen přes wildcard.
                 return false;
             }
         }

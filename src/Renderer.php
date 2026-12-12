@@ -29,6 +29,23 @@ final class Renderer
     /** Výchozí délka textového výpisu ve slovech. */
     public const EXCERPT_WORDS = 55;
 
+    /** @var list<string>|null */
+    private static ?array $builtinSyntaxes = null;
+
+    /**
+     * Vestavěné syntaxe Texy; wildcard v politice kryje jen tyto.
+     *
+     * @return list<string>
+     */
+    public static function builtinSyntaxes(): array
+    {
+        if (self::$builtinSyntaxes === null) {
+            self::$builtinSyntaxes = array_keys((new Texy())->allowedSyntax);
+        }
+
+        return self::$builtinSyntaxes;
+    }
+
     /**
      * @param list<callable(Texy): void> $syntaxRegistrars
      *        Registrátoři vlastních syntaxí; aplikují se před politikou,
@@ -112,7 +129,7 @@ final class Renderer
 
         // Vlastní syntaxe musí být zaregistrované před aplikací politiky;
         // politika je pak může jen povolit nebo zakázat.
-        $builtinSyntaxes = array_keys($texy->allowedSyntax);
+        $builtinSyntaxes = self::builtinSyntaxes();
 
         foreach ($this->syntaxRegistrars as $registrar) {
             $registrar($texy);

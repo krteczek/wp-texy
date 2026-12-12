@@ -168,6 +168,31 @@ final class ApiTest extends TestCase
     }
 
     #[Test]
+    public function policyFilterCannotGrantCustomSyntaxThroughWildcard(): void
+    {
+        add_filter('wp_texy_policy', static function (Policy $policy): Policy {
+            $syntax = $policy->allowedSyntax;
+            $syntax['test/custom'] = true;
+
+            return new Policy(
+                id: $policy->id,
+                allowedSyntax: $syntax,
+                allowedTags: $policy->allowedTags,
+                allowedClasses: $policy->allowedClasses,
+                allowedStyles: $policy->allowedStyles,
+                linkSchemes: $policy->linkSchemes,
+                imageSchemes: $policy->imageSchemes,
+                version: $policy->version,
+            );
+        });
+
+        $policy = \wp_texy_policy(['author_id' => 2]);
+
+        self::assertSame(Profiles::TRUSTED, $policy->id);
+        self::assertFalse($policy->explicitlyEnabled('test/custom'));
+    }
+
+    #[Test]
     public function grantsFilterCanExtendProfileSyntax(): void
     {
         add_filter('wp_texy_grants', static function (array $grants): array {

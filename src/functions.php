@@ -25,7 +25,7 @@ if (!function_exists('_wp_texy_apply_policy_filter')) {
 
         $filtered = apply_filters('wp_texy_policy', $policy, $context);
 
-        if ($filtered instanceof Policy && $filtered->isSubsetOf($policy)) {
+        if ($filtered instanceof Policy && $filtered->isSubsetOf($policy, Renderer::builtinSyntaxes())) {
             return $filtered;
         }
 

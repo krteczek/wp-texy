@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Texy\Texy;
 use WpTexy\Policy;
+use WpTexy\Renderer;
 
 final class PolicyTest extends TestCase
 {
@@ -113,6 +114,36 @@ final class PolicyTest extends TestCase
         $candidate = new Policy('trusted', ['*' => true], true);
 
         self::assertFalse($candidate->isSubsetOf($base));
+    }
+
+    #[Test]
+    public function explicitlyEnabledBuiltinSyntaxIsSubsetOfWildcard(): void
+    {
+        $base = new Policy('trusted', ['*' => true, 'script' => false], true);
+        $candidate = new Policy('trusted', ['*' => true, 'script' => false, 'table' => true], true);
+
+        self::assertTrue($candidate->isSubsetOf($base, Renderer::builtinSyntaxes()));
+    }
+
+    #[Test]
+    public function customSyntaxCannotRideOnWildcard(): void
+    {
+        $base = new Policy('trusted', ['*' => true, 'script' => false], true);
+        $candidate = new Policy(
+            'trusted',
+            ['*' => true, 'script' => false, 'test/custom' => true],
+            true,
+        );
+
+        self::assertFalse($candidate->isSubsetOf($base, Renderer::builtinSyntaxes()));
+
+        $granted = new Policy(
+            'trusted',
+            ['*' => true, 'script' => false, 'test/custom' => true],
+            true,
+        );
+
+        self::assertTrue($granted->isSubsetOf($candidate, Renderer::builtinSyntaxes()));
     }
 
     #[Test]
