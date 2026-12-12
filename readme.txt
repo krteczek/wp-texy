@@ -28,12 +28,12 @@ WP Texy! works without any editor plugin. Editor integrations are separate proje
 
 == Installation ==
 
-1. Upload the `wp-texy` directory to `/wp-content/plugins/`, or install the ZIP through *Plugins → Add New*.
+1. Upload the `wp-texy` directory to `/wp-content/plugins/`, or install the release ZIP through *Plugins → Add New*.
 2. Activate the plugin through the *Plugins* screen.
 3. Go to *Settings → WP Texy!* and choose which post types are processed as Texy.
 4. Write content in the Texy! syntax. The plugin disables the block editor and TinyMCE for Texy post types, so the source stays intact.
 
-The plugin requires PHP 8.4 or newer and the bundled `vendor/` directory (run `composer install --no-dev` when deploying from source).
+Release ZIPs already contain the production `vendor/` directory. When deploying from a source checkout, run `composer install --no-dev --optimize-autoloader` before packaging; the plugin requires PHP 8.4 or newer.
 
 == Frequently Asked Questions ==
 

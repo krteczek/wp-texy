@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Integration CI job: installs WordPress, activates the plugin and runs `phpunit-integration.xml`.
+- Reproducible installable ZIP build (`tools/build-zip.php`) and a tag-triggered GitHub Release workflow with a clean-WordPress installation check.
 
 ### Changed
 

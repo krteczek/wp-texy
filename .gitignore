@@ -1,4 +1,5 @@
 /vendor/
+/build/
 .phpunit.cache/
 .phpunit.integration.cache/
 .phpstan/cache/

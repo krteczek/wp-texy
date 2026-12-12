@@ -307,7 +307,20 @@ Na multisite `uninstall.php` projde všechny weby sítě jen při **network akti
 
 Obsah příspěvků se nesmí automaticky mazat ani převádět.
 
-## 12. Testování a kvalita
+## 12. Distribuce a vydání
+
+Instalační ZIP se sestavuje z produkčních závislostí:
+
+```bash
+composer install --no-dev --optimize-autoloader
+php tools/build-zip.php
+```
+
+Výsledkem je `build/wp-texy.zip` s `texy.php`, `uninstall.php`, `src/`, `languages/`, `vendor/`, `readme.txt`, licencí a changelogem. Testy, dokumentace, PHPStan/PHPUnit konfigurace a vývojové balíčky se do ZIPu nekopírují.
+
+Workflow `.github/workflows/release.yml` se spouští na tag `v*`, ověří shodu tagu s verzí v pluginu, sestaví ZIP, zkontroluje `vendor/autoload.php`, nainstaluje balíček do čistého WordPressu a přiloží ZIP k GitHub Release.
+
+## 13. Testování a kvalita
 
 Projekt používá PHP 8.4 a Texy 4.x.
 
@@ -326,7 +339,7 @@ WP_LOAD_PATH=/var/www/html/wp-load.php vendor/bin/phpunit -c phpunit-integration
 
 Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním návštěvníka, povolenou Texy syntaxí, povoleným surovým HTML a povolenými URL.
 
-## 13. Aktuální stav a plán
+## 14. Aktuální stav a plán
 
 ### Hotové
 
@@ -342,7 +355,7 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - rozhodnutí: výchozí Texy post typy vs. Gutenberg, odebrání typu a `_wp_texy`, snapshot vs. změna práv;
 - druhý `wp_kses` pro guest/author jako defense-in-depth.
 
-## 14. Klíčová rozhodnutí a limity
+## 15. Klíčová rozhodnutí a limity
 
 - **Snapshot politiky** je vědomá volba: změna práv autora se projeví až při uložení, aby obsah nezačal tiše vykreslovat s vyššími právy.
 - **Výchozí `post_types = ['post']`** vypíná Gutenberg všem příspěvkům, i netexy. Je to výchozí chování, ne náhoda.
@@ -354,7 +367,7 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - **Filtry `wp_texy_policy` a `wp_texy_grants`** jsou implementované; politika se smí jen zúžit a URL vzory musí zůstat stejné.
 - **WP Texy! nezná žádný editor**; veškerá integrace jde přes `wp_texy_*` API a žádný hook nesmí být pojmenovaný podle editoru.
 
-## 15. Konvence
+## 16. Konvence
 
 - funkce: `wp_texy_*`;
 - hooky: `wp_texy_*` (podtržítka, ne slash);
