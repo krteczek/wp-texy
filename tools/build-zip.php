@@ -181,6 +181,8 @@ function validateInputs(string $root): void
         'CHANGELOG.md',
         'vendor/autoload.php',
         'vendor/texy/texy/src/Texy.php',
+        'vendor/texy/texy/license.md',
+        'vendor/texy/texy/composer.json',
     ];
 
     foreach ($files as $file) {

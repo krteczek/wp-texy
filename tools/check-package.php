@@ -38,6 +38,8 @@ $required = [
     'wp-texy/vendor/autoload.php',
     'wp-texy/vendor/composer/installed.php',
     'wp-texy/vendor/texy/texy/src/Texy.php',
+    'wp-texy/vendor/texy/texy/license.md',
+    'wp-texy/vendor/texy/texy/composer.json',
     'wp-texy/readme.txt',
     'wp-texy/LICENSE',
     'wp-texy/CHANGELOG.md',
@@ -102,6 +104,52 @@ $installed = $zip['wp-texy/vendor/composer/installed.php']->getContent();
 
 if (str_contains($installed, "'dev_requirement' => true")) {
     fail('vendor/composer/installed.php obsahuje vývojovou závislost.');
+}
+
+$texyPosition = strpos($installed, "'texy/texy' => array(");
+
+if ($texyPosition === false) {
+    fail('vendor/composer/installed.php neobsahuje texy/texy.');
+}
+
+if (preg_match("/'pretty_version'\\s*=>\\s*'([^']+)'/", substr($installed, $texyPosition, 600), $texyVersionMatch) !== 1) {
+    fail('Nelze zjistit verzi Texy z installed.php.');
+}
+
+$texyVersion = ltrim($texyVersionMatch[1], 'v');
+
+if ($texyVersion !== '4.0.1') {
+    fail('ZIP obsahuje neočekávanou verzi Texy: ' . $texyVersion);
+}
+
+$texyLicense = $zip['wp-texy/vendor/texy/texy/license.md']->getContent();
+
+if (!str_contains($texyLicense, 'New BSD License') || !str_contains($texyLicense, 'David Grudl')) {
+    fail('Texy license.md neobsahuje očekávanou BSD licenci a autora.');
+}
+
+$texyComposer = json_decode($zip['wp-texy/vendor/texy/texy/composer.json']->getContent(), true);
+
+if (!is_array($texyComposer) || ($texyComposer['name'] ?? null) !== 'texy/texy') {
+    fail('Texy composer.json nemá očekávaný název.');
+}
+
+$texyLicenses = $texyComposer['license'] ?? null;
+
+if (!is_array($texyLicenses) || !in_array('BSD-3-Clause', $texyLicenses, true)) {
+    fail('Texy composer.json neuvádí licenci BSD-3-Clause.');
+}
+
+$texyAuthors = $texyComposer['authors'] ?? null;
+
+if (!is_array($texyAuthors) || ($texyAuthors[0]['name'] ?? null) !== 'David Grudl') {
+    fail('Texy composer.json neuvádí autora Davida Grudla.');
+}
+
+$readme = $zip['wp-texy/readme.txt']->getContent();
+
+if (preg_match('/== Third-party software ==.*?Version:\s*4\.0\.1/s', $readme) !== 1) {
+    fail('readme.txt neobsahuje third-party sekci s verzí Texy.');
 }
 
 $texy = $zip['wp-texy/texy.php']->getContent();

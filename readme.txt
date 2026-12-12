@@ -26,6 +26,17 @@ The plugin provides:
 
 WP Texy! works without any editor plugin. Editor integrations are separate projects that consume its public API; WP Texy! does not know or depend on a specific editor.
 
+== Third-party software ==
+
+WP Texy! bundles the Texy! text-to-HTML engine.
+
+* Project: Texy!
+* Author: David Grudl
+* Version: 4.0.1
+* License: BSD-3-Clause (also available under GPL-2.0-only or GPL-3.0-only)
+* Project URL: https://github.com/dg/texy
+* License text: `vendor/texy/texy/license.md`
+
 == Installation ==
 
 1. Upload the `wp-texy` directory to `/wp-content/plugins/`, or install the release ZIP through *Plugins → Add New*.
