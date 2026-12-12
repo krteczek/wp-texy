@@ -151,6 +151,21 @@ jobs:
           trap - EXIT
           cmp /tmp/wp-texy-previous.zip build/wp-texy.zip
 
+      - name: Verify final ZIP replacement failure preserves previous ZIP
+        run: |
+          set -euo pipefail
+          cp build/wp-texy.zip /tmp/wp-texy-before-replace.zip
+          chmod 0555 build
+          restore_permissions() { chmod 0755 build 2>/dev/null || true; }
+          trap restore_permissions EXIT
+          if php tools/build-zip.php; then
+            echo "Build měl selhat při read-only build/."
+            exit 1
+          fi
+          restore_permissions
+          trap - EXIT
+          cmp /tmp/wp-texy-before-replace.zip build/wp-texy.zip
+
       - name: Install WP-CLI
         run: |
           set -euo pipefail
@@ -174,3 +189,34 @@ jobs:
 
           OUTPUT=$(wp eval-file /tmp/wp-texy-smoke.php --path=/tmp/wp --allow-root)
           grep -q '<strong>ok</strong>' <<<"$OUTPUT"
+
+  package-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+
+      - name: Install production dependencies
+        run: composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
+
+      - name: Build and verify ZIP
+        shell: pwsh
+        run: |
+          php tools/build-zip.php
+          php tools/check-package.php build/wp-texy.zip
+          $first = (Get-FileHash build/wp-texy.zip -Algorithm SHA256).Hash
+          Start-Sleep -Seconds 1
+          php tools/build-zip.php
+          $second = (Get-FileHash build/wp-texy.zip -Algorithm SHA256).Hash
+          if ($first -ne $second) {
+            throw "ZIP is not deterministic."
+          }
