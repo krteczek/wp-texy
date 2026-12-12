@@ -77,7 +77,7 @@ Mapa syntaxí je konstanta `Profiles::SYNTAX` v `src/Profiles.php`. Profily:
 
 - `guest` – základní formátování, odkazy, seznamy, citace; žádné tabulky, obrázky, nadpisy ani surové HTML;
 - `author` – další formátování, odkazy, obrázky, tabulky, nadpisy, bloky kódu a surové HTML (to až podle KSES);
-- `trusted` – všechny syntaxe kromě direktiv (`script`), plné HTML.
+- `trusted` – všechny **vestavěné** syntaxe kromě direktiv (`script`), plné HTML; vlastní syntaxe jen výslovně přes `wp_texy_grants`.
 
 Filtr `wp_texy_grants` je implementovaný a umožňuje upravit mapu syntaxí pro jednotlivé profily.
 
@@ -236,7 +236,7 @@ wp_texy_config( array $context = [] ): array
 
 Payload obsahuje `api_version`, `profile_id`, `policy_version`, `is_texy`, `allowed_syntax`, `locale`, `render_config` a `post_types`. Žádný klíč nesmí být specifický pro Texylu; konzument si je namapuje do svého UI.
 
-`is_texy` je `true`/`false` při předaném `post_id`, jinak `null`. `allowed_syntax` je surová mapa politiky; klíč `*` znamená „vše kromě explicitně vypnutých“ (trusted profil).
+`is_texy` je `true`/`false` při předaném `post_id`, jinak `null`. `allowed_syntax` je surová mapa politiky; klíč `*` znamená „všechny vestavěné syntaxe kromě explicitně vypnutých“ (trusted profil). Vlastní syntaxe musí být v mapě výslovně (`true`), nestačí wildcard.
 
 Plugin oznamuje dostupnost API akcí `wp_texy_loaded` a konstantou `WP_TEXY_API_VERSION`. Verze API je nezávislá na verzi pluginu.
 
@@ -301,7 +301,7 @@ Při úplném odinstalování plugin maže jen vlastní identifikátory:
 - options `wp_texy_settings`, `wp_texy_cache_epoch`, `wp_texy_version`;
 - post meta `_wp_texy`, `_wp_texy_policy`, `_wp_texy_html`, `_wp_texy_html_fingerprint`.
 
-Na multisite `uninstall.php` projde všechny weby sítě (`switch_to_blog()`).
+Na multisite `uninstall.php` projde všechny weby sítě jen při **network aktivaci**; při běžné aktivaci na jednom webu uklidí pouze aktuální web (`switch_to_blog()` se používá jen pro network případ).
 
 Obsah příspěvků se nesmí automaticky mazat ani převádět.
 
@@ -310,7 +310,7 @@ Obsah příspěvků se nesmí automaticky mazat ani převádět.
 Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
-- PHPUnit unit: 124 testů / 233 tvrzení (`phpunit.xml`);
+- PHPUnit unit: 130 testů / 243 tvrzení (`phpunit.xml`);
 - PHPUnit integrační: 8 testů / 37 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;

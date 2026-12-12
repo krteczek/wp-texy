@@ -87,6 +87,17 @@ final class Policy
     }
 
     /**
+     * Je syntaxe výslovně uvedená v mapě politiky?
+     *
+     * Wildcard `*` se zde nepočítá; slouží k povolení vlastních syntaxí
+     * jen tehdy, když je rozšíření skutečně zapíše do grantů.
+     */
+    public function explicitlyEnabled(string $name): bool
+    {
+        return ($this->allowedSyntax[$name] ?? false) === true;
+    }
+
+    /**
      * Je tato politika stejně nebo více omezující než $other?
      *
      * Slouží k validaci filtru `wp_texy_policy`: filtr smí politiku jen
@@ -166,6 +177,10 @@ final class Policy
                     return false;
                 }
 
+                continue;
+            }
+
+            if ($otherAttributes === true) {
                 continue;
             }
 

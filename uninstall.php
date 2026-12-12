@@ -25,9 +25,15 @@ $cleanup = static function (): void {
     delete_post_meta_by_key('_wp_texy_html_fingerprint');
 };
 
-if (is_multisite()) {
-    // Při network aktivaci se uninstall.php volá jen jednou, ale data mají
-    // zmizet ze všech webů sítě.
+$networkActive = false;
+
+if (is_multisite() && function_exists('is_plugin_active_for_network')) {
+    $plugin = defined('WP_UNINSTALL_PLUGIN') ? (string) WP_UNINSTALL_PLUGIN : '';
+    $networkActive = $plugin !== '' && is_plugin_active_for_network(plugin_basename($plugin));
+}
+
+if (is_multisite() && $networkActive) {
+    // Network aktivace: data mají zmizet ze všech webů sítě.
     $siteIds = get_sites([
         'fields' => 'ids',
         'number' => 0,
@@ -39,5 +45,6 @@ if (is_multisite()) {
         restore_current_blog();
     }
 } else {
+    // Běžná odinstalace řeší jen aktuální web, i na multisite.
     $cleanup();
 }

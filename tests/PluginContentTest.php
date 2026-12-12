@@ -128,4 +128,19 @@ final class PluginContentTest extends TestCase
         self::assertSame(1, \WpTexyStubs::$wptexturizeCalls);
         self::assertSame(1, \WpTexyStubs::$wpautopCalls);
     }
+
+    #[Test]
+    public function restoreOnlyReaddsFiltersThatWereRemoved(): void
+    {
+        $this->texyPost();
+        \WpTexyStubs::$notRemovedFilters = ['the_content|wpautop|10'];
+
+        $this->plugin->disableTypographyFilters();
+        $this->plugin->restoreTypographyFilters();
+
+        $callbacks = array_column(\WpTexyStubs::$filters['the_content'] ?? [], 'callback');
+
+        self::assertContains('wptexturize', $callbacks);
+        self::assertNotContains('wpautop', $callbacks);
+    }
 }

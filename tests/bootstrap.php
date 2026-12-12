@@ -88,8 +88,24 @@ final class WpTexyStubs
     /** @var list<string>  Hooky, ze kterých testovaný kód odstranil filtr. */
     public static array $removedFilters = [];
 
+    /** @var list<string>  Filtry, které se mají tvářit jako již odstraněné. */
+    public static array $notRemovedFilters = [];
+
     /** @var array<string, list<array{callback: mixed, priority: int, accepted: int}>> */
     public static array $filters = [];
+
+    public static bool $isMultisite = false;
+
+    public static bool $networkActive = false;
+
+    /** @var list<int> */
+    public static array $siteIds = [];
+
+    /** @var list<int> */
+    public static array $switchedSites = [];
+
+    /** @var list<string> */
+    public static array $deletedMetaKeys = [];
 
     public static int $wptexturizeCalls = 0;
 
@@ -114,7 +130,13 @@ final class WpTexyStubs
         self::$nonceValid = true;
         self::$nonceActions = [];
         self::$removedFilters = [];
+        self::$notRemovedFilters = [];
         self::$filters = [];
+        self::$isMultisite = false;
+        self::$networkActive = false;
+        self::$siteIds = [];
+        self::$switchedSites = [];
+        self::$deletedMetaKeys = [];
         self::$wptexturizeCalls = 0;
         self::$wpautopCalls = 0;
     }
@@ -136,8 +158,9 @@ function add_filter(string $hook_name, mixed $callback, int $priority = 10, int 
 function remove_filter(string $hook_name, mixed $callback, int $priority = 10): bool
 {
     WpTexyStubs::$removedFilters[] = $hook_name;
+    $key = $hook_name . '|' . (is_string($callback) ? $callback : 'callable') . '|' . $priority;
 
-    return true;
+    return !in_array($key, WpTexyStubs::$notRemovedFilters, true);
 }
 
 function remove_all_actions(string $hook_name, int|false $priority = false): void
@@ -248,6 +271,45 @@ function is_feed(string|array $feeds = ''): bool
 function is_admin(): bool
 {
     return false;
+}
+
+function is_multisite(): bool
+{
+    return WpTexyStubs::$isMultisite;
+}
+
+function is_plugin_active_for_network(string $plugin): bool
+{
+    return WpTexyStubs::$networkActive;
+}
+
+function plugin_basename(string $file): string
+{
+    return 'wp-texy/texy.php';
+}
+
+function get_sites(array $args = []): array
+{
+    return WpTexyStubs::$siteIds;
+}
+
+function switch_to_blog(int $siteId): bool
+{
+    WpTexyStubs::$switchedSites[] = $siteId;
+
+    return true;
+}
+
+function restore_current_blog(): bool
+{
+    return true;
+}
+
+function delete_post_meta_by_key(string $key): bool
+{
+    WpTexyStubs::$deletedMetaKeys[] = $key;
+
+    return true;
 }
 
 function get_locale(): string

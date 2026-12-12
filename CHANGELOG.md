@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Empty tag/class/style arrays in a narrowed policy are treated as restrictive `false` instead of being rejected.
 - Architecture documentation no longer calls the implemented `wp_texy_grants` filter planned.
 - Custom syntaxes without a fingerprint bypass the cache and purge stale cached HTML.
+- Multisite uninstall no longer deletes data from all sites when the plugin was active on only one site; only network activation cleans the whole network.
+- The `trusted` wildcard no longer enables custom syntaxes that are not explicitly granted; built-in syntaxes are unaffected.
+- A policy that narrows `p => true` to `p => ['class']` is accepted as a subset instead of being rejected.
+- Typography filter restoration now re-adds only filters WP Texy! actually removed.
 
 ### Security
 

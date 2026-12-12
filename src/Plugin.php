@@ -41,6 +41,9 @@ final class Plugin
      */
     private bool $typographyFiltersRemoved = false;
 
+    /** @var list<array{hook: string, callback: string, priority: int}> */
+    private array $removedTypographyFilters = [];
+
     private function __construct()
     {
         $this->settings = new Settings();
@@ -339,12 +342,24 @@ final class Plugin
 
     private function removeTypographyFilters(): void
     {
-        $removed = remove_filter('the_content', 'wpautop', 10);
-        $removed = remove_filter('the_content', 'wptexturize', 10) || $removed;
-        $this->typographyFiltersRemoved = $removed;
+        $this->removedTypographyFilters = [];
+        $this->removeTypographyFilter('the_content', 'wpautop', 10);
+        $this->removeTypographyFilter('the_content', 'wptexturize', 10);
+        $this->typographyFiltersRemoved = $this->removedTypographyFilters !== [];
 
-        if ($removed) {
+        if ($this->typographyFiltersRemoved) {
             add_action('shutdown', [$this, 'restoreTypographyFilters']);
+        }
+    }
+
+    private function removeTypographyFilter(string $hook, string $callback, int $priority): void
+    {
+        if (remove_filter($hook, $callback, $priority)) {
+            $this->removedTypographyFilters[] = [
+                'hook' => $hook,
+                'callback' => $callback,
+                'priority' => $priority,
+            ];
         }
     }
 
@@ -380,15 +395,12 @@ final class Plugin
      */
     public function restoreTypographyFilters(): void
     {
+        foreach ($this->removedTypographyFilters as $filter) {
+            add_filter($filter['hook'], $filter['callback'], $filter['priority']);
+        }
+
+        $this->removedTypographyFilters = [];
         $this->typographyFiltersRemoved = false;
-
-        if (!has_filter('the_content', 'wpautop')) {
-            add_filter('the_content', 'wpautop', 10);
-        }
-
-        if (!has_filter('the_content', 'wptexturize')) {
-            add_filter('the_content', 'wptexturize', 10);
-        }
     }
 
     /**

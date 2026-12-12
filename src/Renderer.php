@@ -112,11 +112,21 @@ final class Renderer
 
         // Vlastní syntaxe musí být zaregistrované před aplikací politiky;
         // politika je pak může jen povolit nebo zakázat.
+        $builtinSyntaxes = array_keys($texy->allowedSyntax);
+
         foreach ($this->syntaxRegistrars as $registrar) {
             $registrar($texy);
         }
 
         $policy->applyTo($texy);
+
+        // Wildcard `*` platí jen pro vestavěné syntaxe. Vlastní syntaxe musí
+        // být v politice výslovně povolená (typicky přes wp_texy_grants).
+        foreach (array_keys($texy->allowedSyntax) as $syntax) {
+            if (!in_array($syntax, $builtinSyntaxes, true) && !$policy->explicitlyEnabled($syntax)) {
+                $texy->allowedSyntax[$syntax] = false;
+            }
+        }
 
         return $texy;
     }

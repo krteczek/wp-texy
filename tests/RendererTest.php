@@ -9,7 +9,9 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Texy\InvalidInputException;
+use Texy\Nodes\TextNode;
 use Texy\Texy;
+use WpTexy\Policy;
 use WpTexy\Profiles;
 use WpTexy\RenderConfig;
 use WpTexy\Renderer;
@@ -154,6 +156,44 @@ final class RendererTest extends TestCase
         \wp_texy_render('text', ['author_id' => 0]);
 
         self::assertTrue($called);
+    }
+
+    #[Test]
+    public function trustedWildcardDoesNotEnableUnGrantedCustomSyntax(): void
+    {
+        $registrar = static function (Texy $texy): void {
+            $texy->addInlineSyntax(
+                'test/custom',
+                '~@@(.+?)@@~',
+                static fn (mixed $context, array $matches): TextNode => new TextNode((string) ($matches[1] ?? '')),
+            );
+        };
+
+        $policy = new Policy('trusted', ['*' => true, 'script' => false], true);
+        $html = (new Renderer([$registrar]))->render('@@ahoj@@', $policy);
+
+        self::assertStringContainsString('@@ahoj@@', $html);
+    }
+
+    #[Test]
+    public function explicitlyGrantedCustomSyntaxIsEnabled(): void
+    {
+        $registrar = static function (Texy $texy): void {
+            $texy->addInlineSyntax(
+                'test/custom',
+                '~@@(.+?)@@~',
+                static fn (mixed $context, array $matches): TextNode => new TextNode((string) ($matches[1] ?? '')),
+            );
+        };
+
+        $policy = new Policy(
+            'trusted',
+            ['*' => true, 'script' => false, 'test/custom' => true],
+            true,
+        );
+        $html = (new Renderer([$registrar]))->render('@@ahoj@@', $policy);
+
+        self::assertStringNotContainsString('@@', $html);
     }
 
     #[Test]

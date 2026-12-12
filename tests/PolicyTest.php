@@ -134,6 +134,16 @@ final class PolicyTest extends TestCase
     }
 
     #[Test]
+    public function attributeListIsSubsetOfWildcardAttributes(): void
+    {
+        $base = new Policy('author', ['table' => true], ['p' => true]);
+        $candidate = new Policy('author', ['table' => true], ['p' => ['class']]);
+
+        self::assertTrue($candidate->isSubsetOf($base));
+        self::assertFalse($base->isSubsetOf($candidate));
+    }
+
+    #[Test]
     public function fingerprintIsStableRegardlessOfKeyOrder(): void
     {
         $first = new Policy(
