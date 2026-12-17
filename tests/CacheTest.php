@@ -126,4 +126,60 @@ final class CacheTest extends TestCase
 
         self::assertSame($html, $this->cache->get(7, 'otisk'));
     }
+
+    #[Test]
+    public function htmlAndFingerprintLiveInOneMeta(): void
+    {
+        $this->cache->put(7, 'otisk', '<p>hotovo</p>');
+
+        // Jeden záznam: HTML bez otisku (nebo naopak) se nemůže ocitnout v databázi.
+        self::assertSame([Cache::HTML_META], array_keys(\WpTexyStubs::$meta[7]));
+        self::assertSame('otisk', $this->cache->storedFingerprint(7));
+    }
+
+    #[Test]
+    public function newerRecordReplacesWholeOlderRecord(): void
+    {
+        $this->cache->put(7, 'prisna-politika', '<p>prisne</p>');
+        $this->cache->put(7, 'volna-politika', '<p>volne</p>');
+
+        self::assertNull($this->cache->get(7, 'prisna-politika'));
+        self::assertSame('<p>volne</p>', $this->cache->get(7, 'volna-politika'));
+    }
+
+    #[Test]
+    public function legacyPlainHtmlIsTreatedAsMissingCache(): void
+    {
+        update_post_meta(7, Cache::HTML_META, '<p>stare</p>');
+        update_post_meta(7, Cache::LEGACY_FINGERPRINT_META, 'otisk');
+
+        self::assertNull($this->cache->get(7, 'otisk'));
+        self::assertNull($this->cache->storedFingerprint(7));
+    }
+
+    #[Test]
+    public function brokenRecordIsTreatedAsMissingCache(): void
+    {
+        update_post_meta(7, Cache::HTML_META, '{"f":"otisk"}');
+
+        self::assertNull($this->cache->get(7, 'otisk'));
+    }
+
+    #[Test]
+    public function forgetAlsoRemovesLegacyFingerprint(): void
+    {
+        update_post_meta(7, Cache::LEGACY_FINGERPRINT_META, 'otisk');
+
+        $this->cache->forget(7);
+
+        self::assertArrayNotHasKey(Cache::LEGACY_FINGERPRINT_META, \WpTexyStubs::$meta[7] ?? []);
+    }
+
+    #[Test]
+    public function invalidUtf8IsNotCached(): void
+    {
+        $this->cache->put(7, 'otisk', "<p>\xFF</p>");
+
+        self::assertNull($this->cache->get(7, 'otisk'));
+    }
 }
