@@ -105,7 +105,6 @@ final class Plugin
         add_filter('use_block_editor_for_post_type', [$this, 'disableBlockEditor'], 10, 2);
         add_filter('user_can_richedit', [$this, 'disableRichEdit']);
         add_filter('wp_editor_settings', [$this, 'texyEditorSettings'], 10, 2);
-        add_action('current_screen', [$this, 'disableMediaButtons']);
         add_action('add_meta_boxes', [$this, 'addMetaBox']);
         add_action('save_post', [$this, 'saveMetaBox'], 10, 3);
         add_action('save_post', [$this, 'ensurePolicy'], 20);
@@ -196,7 +195,7 @@ final class Plugin
             // Výpis se dělá z celého zdroje, ne z teaseru, který WordPress
             // už doplnil odkazem „pokračovat ve čtení“.
             return $this->renderExcerptSafely(
-                $post->post_content,
+                $this->archiveSource($post),
                 $policy,
                 $locale,
                 (int) $this->settings->get('excerpt_words'),
@@ -230,6 +229,17 @@ final class Plugin
         $this->cache->put($post->ID, $fingerprint, $html);
 
         return $html;
+    }
+
+    /**
+     * Zdroj pro archivní výpis: shortcody se z něj odstraní, aby se jejich
+     * zápis neobjevil ve výpisu jako text.
+     */
+    private function archiveSource(\WP_Post $post): string
+    {
+        return function_exists('strip_shortcodes')
+            ? strip_shortcodes($post->post_content)
+            : $post->post_content;
     }
 
     /**
@@ -593,16 +603,6 @@ final class Plugin
         $settings['media_buttons'] = false;
 
         return $settings;
-    }
-
-    /**
-     * Tlačítko „Přidat médium“ vkládá HTML; v Texy editoru nemá co dělat.
-     */
-    public function disableMediaButtons(): void
-    {
-        if ($this->isTexyEditorScreen()) {
-            remove_all_actions('media_buttons');
-        }
     }
 
     /**
