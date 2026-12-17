@@ -249,16 +249,15 @@ final class Plugin
     /**
      * Je $content přesně ten text, který WordPress vyrobil ze zdroje tohoto příspěvku?
      *
-     * Porovnává se celý obsah, ne jeho začátek. Povolené jsou jen tvary, které
-     * umí vyrobit samo WordPress:
-     * - celý zdroj (REST, který předává `post_content` rovnou),
-     * - jedna stránka podle <!--nextpage-->,
-     * - teaser, nebo teaser spojený se zbytkem podle <!--more-->.
+     * Pravidlo: do Texy se smí předat jen řetězec, který se shoduje s očekávaným
+     * úsekem zdroje. Proto se z $content před porovnáním nic neodstraňuje; co
+     * se ověřilo, je přesně to, co se vykreslí.
      *
-     * Před porovnáním se z obsahu odstraní to, co WordPress sám doplňuje:
-     * značka <span id="more-ID"></span> a odkaz „pokračovat ve čtení“.
-     * Krátký cizí řetězec, který se ve zdroji náhodou vyskytuje, ani začátek
-     * zdroje s cizím pokračováním tak neprojdou.
+     * Jediná výjimka je archiv. Tam WordPress za teaser přidává odkaz „pokračovat
+     * ve čtení“, jehož podobu nezná ani tento plugin (mění ji téma). Archivní
+     * větev filterContent() ale $content nevykresluje, výpis se dělá ze zdroje
+     * příspěvku, takže odkaz do Texy nikdy nepřijde. Tu výjimku smí používat
+     * jen cesta, která $content nepoužije.
      */
     private function matchesPostSource(string $content, \WP_Post $post): bool
     {
@@ -266,19 +265,37 @@ final class Plugin
             return false;
         }
 
-        $content = $this->withoutInjectedMarkup($content, $post->ID);
+        $candidate = trim($content);
 
-        if ($content === '') {
+        if ($candidate === '') {
             return false;
         }
 
-        foreach ($this->expectedSegments($post->post_content) as $segment) {
-            if ($content === $segment) {
+        if ($this->isExpectedSegment($candidate, $post)) {
+            return true;
+        }
+
+        if (!$this->isArchiveView()) {
+            return false;
+        }
+
+        $teaser = $this->withoutTrailingMoreLink($candidate, $post->ID);
+
+        return $teaser !== null && $this->isExpectedSegment($teaser, $post);
+    }
+
+    /**
+     * Je $candidate shodný s jedním z tvarů, které WordPress umí vyrobit ze zdroje?
+     */
+    private function isExpectedSegment(string $candidate, \WP_Post $post): bool
+    {
+        foreach ($this->expectedSegments($post->post_content, $post->ID) as $segment) {
+            if ($candidate === $segment) {
                 return true;
             }
 
             // wp_trim_excerpt() před the_content odstraňuje shortcody.
-            if (function_exists('strip_shortcodes') && $content === trim(strip_shortcodes($segment))) {
+            if (function_exists('strip_shortcodes') && $candidate === trim(strip_shortcodes($segment))) {
                 return true;
             }
         }
@@ -287,20 +304,20 @@ final class Plugin
     }
 
     /**
-     * Odstraní z obsahu značky, které před filtrem the_content doplňuje
-     * get_the_content().
+     * Teaser bez odkazu „pokračovat ve čtení“ na konci, nebo null.
+     *
+     * Používá se jen k rozhodnutí, jestli jde o obsah příspěvku, nikdy
+     * k přípravě textu pro Texy.
      */
-    private function withoutInjectedMarkup(string $content, int $postId): string
+    private function withoutTrailingMoreLink(string $content, int $postId): ?string
     {
-        $content = str_replace('<span id="more-' . $postId . '"></span>', '', $content);
+        $pattern = '~^(.*?) ?<a href="[^"]*#more-' . $postId . '" class="more-link">.*</a>$~s';
 
-        $content = preg_replace(
-            '~ ?<a href="[^"]*#more-' . $postId . '" class="more-link">.*?</a>~s',
-            '',
-            $content,
-        );
+        if (preg_match($pattern, $content, $matches) !== 1) {
+            return null;
+        }
 
-        return trim((string) $content);
+        return trim($matches[1]);
     }
 
     /**
@@ -311,9 +328,11 @@ final class Plugin
      *
      * @return list<string>
      */
-    private function expectedSegments(string $source): array
+    private function expectedSegments(string $source, int $postId): array
     {
-        $segments = [$source];
+        $anchor = '<span id="more-' . $postId . '"></span>';
+
+        $segments = [$source]; // REST předává celý zdroj
         $pages = [$source];
 
         if (str_contains($source, '<!--nextpage-->')) {
@@ -338,9 +357,9 @@ final class Plugin
             $teaser = $parts[0];
             $rest = $parts[1] ?? '';
 
-            $segments[] = $teaser;
-            $segments[] = $teaser . $rest;
-            $segments[] = $rest; // <!--noteaser-->: teaser se vynechává
+            $segments[] = $teaser;                        // archiv, wp_trim_excerpt()
+            $segments[] = $teaser . $anchor . $rest;     // detail
+            $segments[] = $anchor . $rest;                // <!--noteaser-->
         }
 
         $trimmed = [];
