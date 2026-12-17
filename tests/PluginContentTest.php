@@ -102,6 +102,90 @@ final class PluginContentTest extends TestCase
     }
 
     #[Test]
+    public function shortForeignTextOccurringInPostIsNotRendered(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = 'Prvni odstavec s **tucnym** textem a dalsim obsahem.';
+
+        // Cizí text, který se ve zdroji vyskytuje, ale není celým úsekem zdroje.
+        self::assertSame('**tucnym**', $this->plugin->filterContent('**tucnym**'));
+    }
+
+    #[Test]
+    public function sourcePrefixWithForeignContinuationIsNotRendered(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = 'Uvodni odstavec, ktery je delsi nez sedesat ctyri bajtu, aby proslo puvodni kontrolou. Dalsi veta.';
+
+        $foreign = substr($post->post_content, 0, 80) . ' <script>alert(1)</script>';
+
+        self::assertGreaterThan(64, strlen(substr($post->post_content, 0, 80)));
+        self::assertSame($foreign, $this->plugin->filterContent($foreign));
+    }
+
+    #[Test]
+    public function wholePostSourceIsRendered(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "**Uvod**\n\n<!--more-->\n\nPokracovani.";
+
+        // REST předává filtru rovnou celý post_content.
+        $html = $this->plugin->filterContent($post->post_content);
+
+        self::assertStringContainsString('<strong>Uvod</strong>', $html);
+    }
+
+    #[Test]
+    public function teaserWithMoreLinkIsRendered(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "**Uvod** odstavec.\n\n<!--more-->\n\nPokracovani.";
+
+        // Takto get_the_content() vypadá mimo detail: teaser a odkaz „pokračovat ve čtení“.
+        $content = "**Uvod** odstavec.\n\n <a href=\"https://example.com/p/#more-10\" class=\"more-link\">Dalsi</a>";
+        $html = $this->plugin->filterContent($content);
+
+        self::assertStringContainsString('<strong>Uvod</strong>', $html);
+        self::assertStringNotContainsString('Pokracovani', $html);
+    }
+
+    #[Test]
+    public function teaserFollowedByForeignContentIsNotRendered(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "**Uvod** odstavec.\n\n<!--more-->\n\nPokracovani.";
+
+        $foreign = "**Uvod** odstavec.\n\n<script>alert(1)</script>";
+
+        self::assertSame($foreign, $this->plugin->filterContent($foreign));
+    }
+
+    #[Test]
+    public function pageFollowedByForeignContentIsNotRendered(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "Prvni strana.\n<!--nextpage-->\n**Druha** strana.";
+
+        $foreign = "**Druha** strana.\n<script>alert(1)</script>";
+
+        self::assertSame($foreign, $this->plugin->filterContent($foreign));
+    }
+
+    #[Test]
+    public function morePartsJoinedWithoutMarkerAreRendered(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "**Uvod** odstavec.\n\n<!--more-->\n\nPokracovani.";
+
+        // Obsah se značkou <span id="more-ID"></span>, jak ho předává get_the_content() na detailu.
+        $content = "**Uvod** odstavec.\n\n<span id=\"more-10\"></span>\n\nPokracovani.";
+        $html = $this->plugin->filterContent($content);
+
+        self::assertStringContainsString('<strong>Uvod</strong>', $html);
+        self::assertStringContainsString('Pokracovani', $html);
+    }
+
+    #[Test]
     public function emptyContentIsLeftAlone(): void
     {
         $this->texyPost();
