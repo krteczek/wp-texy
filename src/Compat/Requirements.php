@@ -19,6 +19,9 @@ final class Requirements
 {
     public const MIN_PHP = '8.4';
 
+    /** Nejnižší podporovaná verze WordPressu. Starší se nepodporují a netestují. */
+    public const MIN_WP = '7.0';
+
     /**
      * Třída, podle které poznáme, že je knihovna Texy dostupná.
      * Při prefixaci knihovny (Strauss) se změní zde a jinde se neupravuje nic.
@@ -26,6 +29,7 @@ final class Requirements
     public const TEXY_CLASS = 'Texy\\Texy';
 
     public const PROBLEM_PHP    = 'php';
+    public const PROBLEM_WP     = 'wp';
     public const PROBLEM_VENDOR = 'vendor';
     public const PROBLEM_TEXY   = 'texy';
 
@@ -41,6 +45,11 @@ final class Requirements
             return self::PROBLEM_PHP;
         }
 
+        // Neznámá verze WordPressu se bere jako nepodporovaná (fail closed).
+        if (version_compare(self::wordPressVersion(), self::MIN_WP, '<')) {
+            return self::PROBLEM_WP;
+        }
+
         $autoload = $pluginDir . 'vendor/autoload.php';
 
         if (!is_file($autoload)) {
@@ -54,6 +63,21 @@ final class Requirements
         }
 
         return null;
+    }
+
+    /**
+     * Číselná část verze WordPressu. Předvydání (7.1-beta2, 7.1-RC1) se
+     * porovnávají podle čísla, ne podle přípony.
+     */
+    public static function wordPressVersion(): string
+    {
+        $version = isset($GLOBALS['wp_version']) && is_string($GLOBALS['wp_version'])
+            ? $GLOBALS['wp_version']
+            : '';
+
+        $parts = explode('-', $version, 2);
+
+        return $parts[0];
     }
 
     /**
@@ -86,6 +110,14 @@ final class Requirements
                     __('The plugin requires PHP %1$s or newer. This server runs PHP %2$s.', 'wp-texy'),
                     self::MIN_PHP,
                     PHP_VERSION
+                );
+
+            case self::PROBLEM_WP:
+                return sprintf(
+                    /* translators: 1: required WordPress version, 2: WordPress version running on this site */
+                    __('The plugin requires WordPress %1$s or newer. This site runs WordPress %2$s.', 'wp-texy'),
+                    self::MIN_WP,
+                    self::wordPressVersion()
                 );
 
             case self::PROBLEM_VENDOR:

@@ -1,7 +1,7 @@
 === WP Texy! ===
 Contributors: krteczek
 Tags: texy, markup, typography, content, czech
-Requires at least: 6.5
+Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 8.4
 Stable tag: 0.1.0
@@ -18,13 +18,15 @@ The plugin provides:
 
 * three security profiles derived from WordPress capabilities (`guest`, `author`, `trusted`),
 * HTML and URL policies enforced by the Texy engine,
-* a per-post policy snapshot, so rendering does not silently change when the plugin or site policy changes,
+* a per-post policy snapshot that can only narrow the author's current permissions, so rendering does not silently change when the plugin or site policy changes and revoked rights apply immediately,
 * a fingerprint-based render cache with explicit invalidation,
 * optional Texy rendering for comments, category/tag descriptions and RSS excerpts,
 * an admin settings page and WP-CLI commands for cache maintenance,
 * a small public API: `wp_texy_policy()`, `wp_texy_render()` and `wp_texy_config()`.
 
 WP Texy! works without any editor plugin. Editor integrations are separate projects that consume its public API; WP Texy! does not know or depend on a specific editor.
+
+Requirements: WordPress 7.0 or newer and PHP 8.4 or newer. Older versions are not supported and not tested.
 
 == Third-party software ==
 
@@ -40,7 +42,7 @@ WP Texy! bundles the Texy! text-to-HTML engine.
 == Installation ==
 
 1. Upload the `wp-texy` directory to `/wp-content/plugins/`, or install the release ZIP through *Plugins → Add New*.
-2. Activate the plugin through the *Plugins* screen.
+2. Activate the plugin through the *Plugins* screen. The site must run WordPress 7.0 or newer and PHP 8.4 or newer.
 3. Go to *Settings → WP Texy!* and choose which post types are processed as Texy.
 4. Write content in the Texy! syntax. The plugin disables the block editor and TinyMCE for Texy post types, so the source stays intact.
 
@@ -48,13 +50,17 @@ Release ZIPs already contain the production `vendor/` directory. When deploying 
 
 == Frequently Asked Questions ==
 
+= Which WordPress versions are supported? =
+
+WordPress 7.0 and newer. The plugin refuses to start on older versions and shows a notice in the admin instead.
+
 = Does it work with Gutenberg? =
 
 The block editor is disabled for post types configured as Texy, because it would reinterpret the Texy source as blocks. Other post types keep their normal editor.
 
 = Where is the content stored? =
 
-The Texy source is stored in `post_content`; the rendered HTML is cached in post meta (`_wp_texy_html`). The cache is invalidated by content, policy, settings, locale, engine or plugin version changes.
+The Texy source is stored in `post_content`; the rendered HTML is cached in post meta (`_wp_texy_html`) together with its fingerprint in one record. The cache is invalidated by content, policy, settings, locale, engine or plugin version changes.
 
 = What happens to posts that are not marked as Texy? =
 
@@ -75,6 +81,7 @@ Without an author the strictest `guest` profile is used. Add `post_id` to use th
 * Added: `the_excerpt_rss` rendering and feed typography.
 * Added: `wp_texy_config()`, `post_id` snapshot context, `wp_texy_policy` narrowing filter, `wp_texy_grants` and `wp_texy_syntaxes`.
 * Added: integration test suite and GitHub Actions CI.
+* Changed: minimum supported versions are WordPress 7.0 and PHP 8.4; the plugin checks both at startup.
 * Changed: architecture documentation merged into one file; changelog follows Keep a Changelog.
 
 = 0.0.3 =

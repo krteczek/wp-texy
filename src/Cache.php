@@ -12,20 +12,25 @@ use Texy\Texy;
  * Cache je jen optimalizace: klíč obsahuje zdroj, politiku, locale,
  * konfiguraci, verzi enginu i „epochu“ (tu zvedá změna nastavení nebo
  * upgrade). Bez shody otisku se HTML nikdy nepoužije.
+ *
+ * Otisk a HTML jsou v jednom záznamu (jedno meta). Při souběžných
+ * zápisech tak vždy zůstane celý záznam jedné generace; nikdy HTML
+ * vykreslené podle jedné politiky s otiskem jiné.
  */
 final class Cache
 {
     public const HTML_META = '_wp_texy_html';
 
-    public const FINGERPRINT_META = '_wp_texy_html_fingerprint';
+    /** Samostatný otisk ze starších verzí; zůstal jen kvůli úklidu. */
+    public const LEGACY_FINGERPRINT_META = '_wp_texy_html_fingerprint';
 
     public const EPOCH_OPTION = 'wp_texy_cache_epoch';
 
     /**
      * Verze formátu cache. Změna invaliduje i otisky vytvořené starší verzí
-     * pluginu (např. po opravě ukládání HTML s backslashi).
+     * pluginu (3: otisk a HTML v jednom záznamu).
      */
-    private const FORMAT = 2;
+    private const FORMAT = 3;
 
     public function fingerprint(
         string $source,
@@ -49,19 +54,23 @@ final class Cache
 
     public function get(int $postId, string $fingerprint): ?string
     {
-        if ($postId <= 0) {
+        $record = $this->record($postId);
+
+        if ($record === null || !hash_equals($record['f'], $fingerprint)) {
             return null;
         }
 
-        $stored = get_post_meta($postId, self::FINGERPRINT_META, true);
+        return $record['h'];
+    }
 
-        if (!is_string($stored) || $stored === '' || !hash_equals($stored, $fingerprint)) {
-            return null;
-        }
+    /**
+     * Otisk uloženého záznamu (pro diagnostiku a testy).
+     */
+    public function storedFingerprint(int $postId): ?string
+    {
+        $record = $this->record($postId);
 
-        $html = get_post_meta($postId, self::HTML_META, true);
-
-        return is_string($html) ? $html : null;
+        return $record === null ? null : $record['f'];
     }
 
     public function put(int $postId, string $fingerprint, string $html): void
@@ -70,11 +79,17 @@ final class Cache
             return;
         }
 
-        // update_post_meta() hodnotu unslashuje (update_metadata() volá
-        // wp_unslash()), takže bez wp_slash() by HTML přišlo o backslashe
-        // v ukázkách kódu, cestách nebo regulárních výrazech.
-        update_post_meta($postId, self::HTML_META, wp_slash($html));
-        update_post_meta($postId, self::FINGERPRINT_META, $fingerprint);
+        $record = json_encode(['f' => $fingerprint, 'h' => $html]);
+
+        // Nevalidní UTF-8 json_encode odmítne; takové HTML se nekešuje.
+        if ($record === false) {
+            return;
+        }
+
+        // Jedno meta = jeden zápis: otisk a HTML nemohou patřit k různým generacím.
+        // update_post_meta() hodnotu unslashuje (update_metadata() volá wp_unslash()),
+        // takže bez wp_slash() by záznam přišel o backslashe.
+        update_post_meta($postId, self::HTML_META, wp_slash($record));
     }
 
     public function forget(int $postId): void
@@ -84,7 +99,7 @@ final class Cache
         }
 
         delete_post_meta($postId, self::HTML_META);
-        delete_post_meta($postId, self::FINGERPRINT_META);
+        delete_post_meta($postId, self::LEGACY_FINGERPRINT_META);
     }
 
     public function epoch(): string
@@ -138,5 +153,30 @@ final class Cache
         }
 
         return count($ids);
+    }
+
+    /**
+     * @return array{f: string, h: string}|null
+     */
+    private function record(int $postId): ?array
+    {
+        if ($postId <= 0) {
+            return null;
+        }
+
+        $stored = get_post_meta($postId, self::HTML_META, true);
+
+        if (!is_string($stored) || $stored === '') {
+            return null;
+        }
+
+        // Starší formát (holé HTML) není JSON, takže se bere jako chybějící cache.
+        $decoded = json_decode($stored, true);
+
+        if (!is_array($decoded) || !is_string($decoded['f'] ?? null) || !is_string($decoded['h'] ?? null)) {
+            return null;
+        }
+
+        return ['f' => $decoded['f'], 'h' => $decoded['h']];
     }
 }

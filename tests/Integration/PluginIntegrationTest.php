@@ -150,10 +150,16 @@ final class PluginIntegrationTest extends TestCase
 
         Plugin::instance()->ensurePolicy($postId);
 
-        $cached = get_post_meta($postId, '_wp_texy_html', true);
+        // Záznam cache je JSON s otiskem (f) a HTML (h).
+        $record = get_post_meta($postId, '_wp_texy_html', true);
 
-        self::assertIsString($cached);
-        self::assertStringContainsString('C:\\Users\\foo', $cached);
+        self::assertIsString($record);
+
+        $decoded = json_decode($record, true);
+
+        self::assertIsArray($decoded);
+        self::assertIsString($decoded['h'] ?? null);
+        self::assertStringContainsString('C:\\Users\\foo', $decoded['h']);
     }
 
     #[Test]
@@ -215,8 +221,40 @@ final class PluginIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function commentUrlIsLinkedByTexyAndNotMangledByMakeClickable(): void
+    {
+        $postId = $this->createPost('Text');
+        $commentId = (int) wp_insert_comment([
+            'comment_post_ID' => $postId,
+            'comment_author' => 'Tester',
+            'comment_author_email' => 'tester@example.com',
+            'comment_content' => 'Viz https://example.com/clanek ok',
+            'comment_approved' => 1,
+        ]);
+
+        $settingsFilter = static fn (): array => ['comments' => true];
+        add_filter('pre_option_wp_texy_settings', $settingsFilter);
+        Plugin::instance()->disableExtraTypographyFilters(true);
+
+        try {
+            ob_start();
+            comment_text($commentId);
+            $html = (string) ob_get_clean();
+        } finally {
+            remove_filter('pre_option_wp_texy_settings', $settingsFilter);
+            Plugin::instance()->restoreExtraTypographyFilters();
+            wp_delete_comment($commentId, true);
+        }
+
+        self::assertStringContainsString('href="https://example.com/clanek"', $html);
+        self::assertStringNotContainsString('&lt;a', $html);
+        self::assertStringContainsString('nofollow', $html);
+    }
+
+    #[Test]
     public function cacheIsNotUsedWhenCustomSyntaxHasNoFingerprint(): void
-    {        $localeFilter = static fn (): string => 'cs_CZ';
+    {
+        $localeFilter = static fn (): string => 'cs_CZ';
         add_filter('locale', $localeFilter);
 
         try {
@@ -224,7 +262,7 @@ final class PluginIntegrationTest extends TestCase
             $plugin = Plugin::instance();
             $plugin->ensurePolicy($postId);
 
-            $before = get_post_meta($postId, '_wp_texy_html', true);
+            $before = $plugin->cache()->get($postId, (string) $plugin->cache()->storedFingerprint($postId));
             self::assertIsString($before);
             self::assertStringContainsString('„ahoj“', $before);
 
@@ -286,7 +324,7 @@ final class PluginIntegrationTest extends TestCase
             self::assertSame(1, $renders);
             self::assertStringNotContainsString('„ahoj“', $first);
 
-            $fingerprintV1 = get_post_meta($postId, '_wp_texy_html_fingerprint', true);
+            $fingerprintV1 = $plugin->cache()->storedFingerprint($postId);
             self::assertIsString($fingerprintV1);
 
             $second = $plugin->filterContent('"ahoj"');
@@ -300,7 +338,7 @@ final class PluginIntegrationTest extends TestCase
             self::assertStringContainsString('„ahoj“', $third);
             self::assertNotSame($first, $third);
 
-            $fingerprintV2 = get_post_meta($postId, '_wp_texy_html_fingerprint', true);
+            $fingerprintV2 = $plugin->cache()->storedFingerprint($postId);
             self::assertIsString($fingerprintV2);
             self::assertNotSame($fingerprintV1, $fingerprintV2);
         } finally {

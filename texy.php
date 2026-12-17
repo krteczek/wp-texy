@@ -3,6 +3,7 @@
  * Plugin Name:       WP Texy!
  * Description:       Text-to-HTML processing with Texy! for WordPress: engine, profiles, safe mode and public API for editor integrations.
  * Version:           0.1.0
+ * Requires at least: 7.0
  * Requires PHP:      8.4
  * Author:            Petr Vaněk
  * License:           GPL-2.0-or-later
