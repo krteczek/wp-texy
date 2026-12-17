@@ -247,12 +247,18 @@ final class Plugin
     }
 
     /**
-     * Je $content text aktuálního příspěvku (nebo jeho část)?
+     * Je $content přesně ten text, který WordPress vyrobil ze zdroje tohoto příspěvku?
      *
-     * WordPress před filtrem the_content nahrazuje <!--more--> značkou
-     * <span id="more-ID"></span>, vybírá stránku podle <!--nextpage-->
-     * a wp_trim_excerpt() odstraňuje shortcody. Přesná shoda proto nejde;
-     * stačí, že začátek obsahu je podřetězcem zdroje.
+     * Porovnává se celý obsah, ne jeho začátek. Povolené jsou jen tvary, které
+     * umí vyrobit samo WordPress:
+     * - celý zdroj (REST, který předává `post_content` rovnou),
+     * - jedna stránka podle <!--nextpage-->,
+     * - teaser, nebo teaser spojený se zbytkem podle <!--more-->.
+     *
+     * Před porovnáním se z obsahu odstraní to, co WordPress sám doplňuje:
+     * značka <span id="more-ID"></span> a odkaz „pokračovat ve čtení“.
+     * Krátký cizí řetězec, který se ve zdroji náhodou vyskytuje, ani začátek
+     * zdroje s cizím pokračováním tak neprojdou.
      */
     private function matchesPostSource(string $content, \WP_Post $post): bool
     {
@@ -260,22 +266,94 @@ final class Plugin
             return false;
         }
 
-        $parts = explode('<span id="more-' . $post->ID . '"></span>', $content);
+        $content = $this->withoutInjectedMarkup($content, $post->ID);
 
-        foreach ($parts as $part) {
-            $head = trim($part);
+        if ($content === '') {
+            return false;
+        }
 
-            if ($head === '') {
-                continue;
+        foreach ($this->expectedSegments($post->post_content) as $segment) {
+            if ($content === $segment) {
+                return true;
             }
 
-            // Po bajtech, ne po znacích: str_contains() je bajtové a ořez uprostřed
-            // vícebajtového znaku nevadí, kdežto mb_substr() by u nevalidního
-            // UTF-8 vrátil jiný text, než je ve zdroji.
-            return str_contains($post->post_content, substr($head, 0, 64));
+            // wp_trim_excerpt() před the_content odstraňuje shortcody.
+            if (function_exists('strip_shortcodes') && $content === trim(strip_shortcodes($segment))) {
+                return true;
+            }
         }
 
         return false;
+    }
+
+    /**
+     * Odstraní z obsahu značky, které před filtrem the_content doplňuje
+     * get_the_content().
+     */
+    private function withoutInjectedMarkup(string $content, int $postId): string
+    {
+        $content = str_replace('<span id="more-' . $postId . '"></span>', '', $content);
+
+        $content = preg_replace(
+            '~ ?<a href="[^"]*#more-' . $postId . '" class="more-link">.*?</a>~s',
+            '',
+            $content,
+        );
+
+        return trim((string) $content);
+    }
+
+    /**
+     * Texty, které smí WordPress předat filtru the_content pro daný zdroj.
+     * Všechny jsou ořezané, stejně jako porovnávaný obsah.
+     *
+     * Rozdělení kopíruje setup_postdata() (stránky) a get_the_content() (teaser).
+     *
+     * @return list<string>
+     */
+    private function expectedSegments(string $source): array
+    {
+        $segments = [$source];
+        $pages = [$source];
+
+        if (str_contains($source, '<!--nextpage-->')) {
+            $normalized = str_replace(
+                ["\n<!--nextpage-->\n", "\n<!--nextpage-->", "<!--nextpage-->\n"],
+                '<!--nextpage-->',
+                $source,
+            );
+            $pages = explode('<!--nextpage-->', $normalized);
+        }
+
+        foreach ($pages as $page) {
+            $segments[] = $page;
+
+            if (preg_match('/<!--more(.*?)?-->/', $page, $matches) !== 1) {
+                continue;
+            }
+
+            // Zbytky bloku core/more po rozdělení by jinak zůstaly v obsahu.
+            $page = (string) preg_replace('/<!-- \/?wp:more(.*?) -->/', '', $page);
+            $parts = explode($matches[0], $page, 2);
+            $teaser = $parts[0];
+            $rest = $parts[1] ?? '';
+
+            $segments[] = $teaser;
+            $segments[] = $teaser . $rest;
+            $segments[] = $rest; // <!--noteaser-->: teaser se vynechává
+        }
+
+        $trimmed = [];
+
+        foreach ($segments as $segment) {
+            $segment = trim($segment);
+
+            if ($segment !== '') {
+                $trimmed[] = $segment;
+            }
+        }
+
+        return $trimmed;
     }
 
     /**
