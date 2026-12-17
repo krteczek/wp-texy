@@ -37,6 +37,31 @@ if (!function_exists('_wp_texy_apply_policy_filter')) {
     }
 }
 
+if (!function_exists('_wp_texy_resolve_snapshot')) {
+    /**
+     * Rozhodne, jestli se použije snapshot politiky uložený u příspěvku.
+     *
+     * Snapshot drží vzhled stabilní, ale nikdy nesmí rozšířit práva:
+     * použije se jen tehdy, když je stejně nebo více omezující než politika
+     * autora platná teď. Odebrání práv autorovi se tak projeví okamžitě
+     * i u starých příspěvků a podvržený snapshot nic nezíská.
+     *
+     * Schémata URL a nofollow se ze snapshotu nikdy nepřebírají.
+     */
+    function _wp_texy_resolve_snapshot(?Policy $stored, Policy $current): Policy
+    {
+        if ($stored === null) {
+            return $current;
+        }
+
+        $candidate = $stored->withLinkPolicyOf($current);
+
+        return $candidate->isSubsetOf($current, Renderer::builtinSyntaxes())
+            ? $candidate
+            : $current;
+    }
+}
+
 if (!function_exists('_wp_texy_syntax_registrars')) {
     /**
      * Vlastní serverové syntaxe z filtru `wp_texy_syntaxes`.
@@ -105,7 +130,9 @@ if (!function_exists('wp_texy_policy')) {
      * Vrátí bezpečnostní politiku pro daný kontext.
      *
      * Politika se odvozuje od autora obsahu, nikdy od návštěvníka.
-     * S `post_id` se použije uložený snapshot příspěvku; bez něj profil autora.
+     * S `post_id` se autor bere z příspěvku a uložený snapshot se použije
+     * jen tehdy, když politiku autora nerozšiřuje; bez `post_id` platí
+     * profil autora z `author_id`.
      *
      * @param array<string, mixed> $context author_id, post_id, context
      */
@@ -120,23 +147,16 @@ if (!function_exists('wp_texy_policy')) {
             : 'post';
 
         if ($postId > 0) {
-            if (function_exists('get_post_meta')) {
-                $stored = PolicyStore::forPost($postId);
+            $post = function_exists('get_post') ? get_post($postId) : null;
 
-                if ($stored !== null) {
-                    return _wp_texy_apply_policy_filter($stored, $context);
-                }
-            }
+            if ($post instanceof \WP_Post) {
+                $current = Profiles::forUser((int) $post->post_author, $contextName);
+                $stored = function_exists('get_post_meta') ? PolicyStore::forPost($postId) : null;
 
-            if (function_exists('get_post')) {
-                $post = get_post($postId);
-
-                if ($post instanceof \WP_Post) {
-                    return _wp_texy_apply_policy_filter(
-                        Profiles::forUser((int) $post->post_author, $contextName),
-                        $context,
-                    );
-                }
+                return _wp_texy_apply_policy_filter(
+                    _wp_texy_resolve_snapshot($stored, $current),
+                    $context,
+                );
             }
 
             // Příspěvek neexistuje (nebo WP API chybí): nikdy nepoužij

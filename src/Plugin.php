@@ -19,7 +19,10 @@ defined('ABSPATH') || exit;
  * - plné vykreslení jen na detailu příspěvku; archivy dostanou textový výpis
  *   bez surové Texy syntaxe (plné vykreslení archivů přijde s cache),
  * - KSES se obchází jen pro požadavek, který ukládá označený Texy zdroj,
- * - politika se ukládá k příspěvku jako snapshot a render ji jen čte.
+ * - politika se ukládá k příspěvku jako snapshot a render ji jen čte; snapshot
+ *   smí politiku autora jen zúžit (viz wp_texy_policy()),
+ * - Texy zdroj se zpracuje dřív než bloky a oEmbed (priorita 5) a jen tehdy,
+ *   když filtr dostal obsah aktuálního příspěvku.
  */
 final class Plugin
 {
@@ -43,6 +46,12 @@ final class Plugin
 
     /** @var list<array{key: int|string, original: mixed, wrapper: string, priority: int}> */
     private array $replacedExcerptFilters = [];
+
+    /**
+     * Vykreslilo poslední volání the_content obsah přes Texy?
+     * Určuje, jestli se na něj mají ručně doplnit odebrané typografické filtry.
+     */
+    private bool $texyRendered = false;
 
     private function __construct()
     {
@@ -83,10 +92,15 @@ final class Plugin
         add_action('init', [$this, 'disableExtraTypographyFilters'], 99);
         add_action('plugins_loaded', [$this, 'announce']);
         add_action('wp', [$this, 'disableTypographyFilters'], 1);
-        add_filter('the_content', [$this, 'filterContent'], 9);
+        // Priorita 5: před do_blocks (9) a před oEmbedem (8), které by jinak
+        // pracovaly nad zdrojem v Texy syntaxi.
+        add_filter('the_content', [$this, 'filterContent'], 5);
+        // Typografie pro ostatní obsah zůstává na místě, kde ji dělal původní wptexturize.
+        add_filter('the_content', [$this, 'texturizeOtherContent'], 9);
         add_filter('the_excerpt', [$this, 'filterExcerpt'], 9);
         add_filter('the_excerpt_rss', [$this, 'filterExcerptRss'], 9);
-        add_filter('comment_text', [$this, 'filterComment'], 9, 2);
+        // Priorita 8: před make_clickable (9), které by jinak přepsalo zdroj komentáře.
+        add_filter('comment_text', [$this, 'filterComment'], 8, 2);
         add_filter('term_description', [$this, 'filterTermDescription'], 9, 3);
         add_filter('use_block_editor_for_post_type', [$this, 'disableBlockEditor'], 10, 2);
         add_filter('user_can_richedit', [$this, 'disableRichEdit']);
@@ -145,13 +159,21 @@ final class Plugin
 
     /**
      * Plné HTML jen na detailu; archiv dostane textový výpis.
+     *
+     * Běží s prioritou 5, tedy před `do_blocks` a oEmbedem. Zpracuje jen obsah
+     * aktuálního příspěvku: the_content se volá i s cizími řetězci (widgety,
+     * související příspěvky, obsah shortcodů) a ty se nesmí vykreslit jako Texy.
+     * Typografii pro ostatní obsah doplňuje texturizeOtherContent().
      */
     public function filterContent(string $content): string
     {
+        // Příznak platí jen pro jedno volání filtru the_content.
+        $this->texyRendered = false;
+
         $post = get_post();
 
         if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
-            return $this->applyRemovedTexturize($content);
+            return $content;
         }
 
         // U heslem chráněného příspěvku WordPress posílá do filtru formulář,
@@ -159,6 +181,12 @@ final class Plugin
         if (post_password_required($post)) {
             return $content;
         }
+
+        if (!$this->matchesPostSource($content, $post)) {
+            return $content;
+        }
+
+        $this->texyRendered = true;
 
         $locale = $this->locale();
         $config = $this->settings->renderConfig();
@@ -202,6 +230,52 @@ final class Plugin
         $this->cache->put($post->ID, $fingerprint, $html);
 
         return $html;
+    }
+
+    /**
+     * Doplní wptexturize na obsah, který neprošel přes Texy, i když byl
+     * filtr pro tuto stránku odebrán. Běží na prioritě 9, tedy po do_blocks,
+     * stejně jako dřív.
+     */
+    public function texturizeOtherContent(string $content): string
+    {
+        if ($this->texyRendered) {
+            return $content;
+        }
+
+        return $this->applyRemovedTexturize($content);
+    }
+
+    /**
+     * Je $content text aktuálního příspěvku (nebo jeho část)?
+     *
+     * WordPress před filtrem the_content nahrazuje <!--more--> značkou
+     * <span id="more-ID"></span>, vybírá stránku podle <!--nextpage-->
+     * a wp_trim_excerpt() odstraňuje shortcody. Přesná shoda proto nejde;
+     * stačí, že začátek obsahu je podřetězcem zdroje.
+     */
+    private function matchesPostSource(string $content, \WP_Post $post): bool
+    {
+        if ($post->post_content === '') {
+            return false;
+        }
+
+        $parts = explode('<span id="more-' . $post->ID . '"></span>', $content);
+
+        foreach ($parts as $part) {
+            $head = trim($part);
+
+            if ($head === '') {
+                continue;
+            }
+
+            // Po bajtech, ne po znacích: str_contains() je bajtové a ořez uprostřed
+            // vícebajtového znaku nevadí, kdežto mb_substr() by u nevalidního
+            // UTF-8 vrátil jiný text, než je ve zdroji.
+            return str_contains($post->post_content, substr($head, 0, 64));
+        }
+
+        return false;
     }
 
     /**
@@ -276,6 +350,8 @@ final class Plugin
         }
 
         if ($this->settings->get('comments') === true) {
+            // Texy odkazuje adresy samo; make_clickable by běželo nad zdrojem a rozbilo ho.
+            $this->removeExtraFilter('comment_text', 'make_clickable', 9);
             $this->removeExtraFilter('comment_text', 'wptexturize', 10);
             $this->removeExtraFilter('comment_text', 'wpautop', 30);
         }
@@ -756,7 +832,7 @@ final class Plugin
     }
 
     /**
-     * Aplikuje odebraný wptexturize na netexy obsah ještě před core wpautop.
+     * Aplikuje odebraný wptexturize na netexy obsah.
      */
     private function applyRemovedTexturize(string $content): string
     {
@@ -771,7 +847,8 @@ final class Plugin
 
     /**
      * Doplní odebraný wpautop na prioritě 10, tedy po případném aktivním
-     * wptexturize. Texy obsah už je vyrenderovaný a typografii nesmí dostat.
+     * wptexturize. Obsah vykreslený přes Texy už odstavce má a wpautop
+     * nedostane.
      */
     public function applyRemovedWpautop(string $content): string
     {
@@ -781,9 +858,7 @@ final class Plugin
             return $content;
         }
 
-        $post = get_post();
-
-        if ($post instanceof \WP_Post && PostMeta::isTexy($post->ID)) {
+        if ($this->texyRendered) {
             return $content;
         }
 

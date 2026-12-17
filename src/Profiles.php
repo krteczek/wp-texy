@@ -26,7 +26,7 @@ final class Profiles
     public const TRUSTED = 'trusted';
 
     /** Verze definice profilů. Změna profilů = nová verze. */
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     /**
      * Výchozí mapa Texy syntaxí per profil.
@@ -34,6 +34,10 @@ final class Profiles
      * Klíč '*' znamená „všechny vestavěné syntaxe enginu"; výslovně uvedená
      * syntaxe tuto hodnotu přebije (proto trusted vypíná `script`). Vlastní
      * syntaxe musí být v grantu uvedená konkrétně, nestačí wildcard.
+     *
+     * Profil AUTHOR záměrně nemá HtmlComment: bezpečný režim Texy HTML
+     * komentáře vypíná, protože se vypisují bez escapování a prohlížeče
+     * je ukončují i sekvencí `--!>`.
      *
      * @var array<string, array<string, bool>>
      */
@@ -106,7 +110,6 @@ final class Profiles
 
             // surové HTML — povolí ho až HtmlPolicy podle KSES
             Syntax::HtmlTag => true,
-            Syntax::HtmlComment => true,
         ],
         self::TRUSTED => [
             '*' => true,
@@ -131,6 +134,7 @@ final class Profiles
                 allowedStyles: true,
                 linkSchemes: '~https?:|mailto:|ftp:~A',
                 version: self::VERSION,
+                linkNoFollow: false,
             );
         }
 

@@ -21,7 +21,7 @@ use Texy\Texy;
 final class Policy
 {
     /** Verze formátu politiky. Změna = invalidace cache. */
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     public const LINK_SCHEMES = '~https?:|mailto:~A';
 
@@ -49,6 +49,8 @@ final class Policy
      * @param bool|array<string, bool|list<string>> $allowedTags  true = vše, false = nic, jinak tag => atributy.
      * @param bool|list<string>                     $allowedClasses
      * @param bool|list<string>                     $allowedStyles
+     * @param bool                                  $linkNoFollow  Odkazy dostanou rel="nofollow". Vypíná se jen
+     *                                                             u důvěryhodného autora.
      */
     public function __construct(
         public readonly string $id,
@@ -59,6 +61,7 @@ final class Policy
         public readonly string $linkSchemes = self::LINK_SCHEMES,
         public readonly string $imageSchemes = self::IMAGE_SCHEMES,
         public readonly int $version = self::VERSION,
+        public readonly bool $linkNoFollow = true,
     ) {
     }
 
@@ -100,6 +103,29 @@ final class Policy
         $texy->htmlPolicy->allowedStyles = $this->allowedStyles;
         $texy->urlPolicy->linkPattern = $this->linkSchemes;
         $texy->urlPolicy->imagePattern = $this->imageSchemes;
+        $texy->htmlOutput->linkNoFollow = $this->linkNoFollow;
+    }
+
+    /**
+     * Stejná politika, ale s pravidly pro odkazy z jiné politiky.
+     *
+     * Schémata URL a nofollow jsou bezpečnostní nastavení výstupu, ne
+     * vlastnost obsahu: z uloženého snapshotu se nikdy nepřebírají, platí
+     * vždy aktuální definice.
+     */
+    public function withLinkPolicyOf(self $other): self
+    {
+        return new self(
+            $this->id,
+            $this->allowedSyntax,
+            $this->allowedTags,
+            $this->allowedClasses,
+            $this->allowedStyles,
+            $other->linkSchemes,
+            $other->imageSchemes,
+            $this->version,
+            $other->linkNoFollow,
+        );
     }
 
     /**
@@ -136,9 +162,10 @@ final class Policy
     /**
      * Je tato politika stejně nebo více omezující než $other?
      *
-     * Slouží k validaci filtru `wp_texy_policy`: filtr smí politiku jen
-     * zúžit, nikdy rozšířit. URL vzory musí zůstat stejné, protože jejich
-     * vzájemnou šíři nelze spolehlivě porovnat.
+     * Slouží k validaci filtru `wp_texy_policy` a uložených snapshotů:
+     * smí politiku jen zúžit, nikdy rozšířit. URL vzory musí zůstat stejné,
+     * protože jejich vzájemnou šíři nelze spolehlivě porovnat. Odkazy bez
+     * nofollow nejsou omezující než odkazy s nofollow.
      *
      * @param list<string>|null $builtinSyntaxes Vestavěné syntaxe Texy; wildcard
      *        `*` je smí pokrýt, vlastní syntaxe musí být v $other výslovně.
@@ -187,6 +214,10 @@ final class Policy
         }
 
         if (!$this->listIsSubsetOf($this->allowedStyles, $other->allowedStyles)) {
+            return false;
+        }
+
+        if (!$this->linkNoFollow && $other->linkNoFollow) {
             return false;
         }
 
@@ -297,6 +328,7 @@ final class Policy
             'allowedStyles' => $this->allowedStyles,
             'linkSchemes' => $this->linkSchemes,
             'imageSchemes' => $this->imageSchemes,
+            'linkNoFollow' => $this->linkNoFollow,
         ];
     }
 
@@ -345,6 +377,8 @@ final class Policy
             is_string($data['linkSchemes'] ?? null) ? $data['linkSchemes'] : self::LINK_SCHEMES,
             is_string($data['imageSchemes'] ?? null) ? $data['imageSchemes'] : self::IMAGE_SCHEMES,
             is_int($data['version'] ?? null) ? $data['version'] : self::VERSION,
+            // Fail closed: nofollow se vypne jen výslovným false.
+            ($data['linkNoFollow'] ?? true) !== false,
         );
     }
 

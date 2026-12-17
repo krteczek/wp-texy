@@ -30,6 +30,7 @@ final class PluginOtherContentTest extends TestCase
     protected function tearDown(): void
     {
         $this->plugin->restoreTypographyFilters();
+        $this->plugin->restoreExtraTypographyFilters();
         $_POST = [];
         \WpTexyStubs::reset();
     }
@@ -61,6 +62,42 @@ final class PluginOtherContentTest extends TestCase
         $html = $this->plugin->filterComment('**ahoj**');
 
         self::assertStringContainsString('<strong>ahoj</strong>', $html);
+    }
+
+    #[Test]
+    public function commentLinksAreNofollow(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];
+
+        $html = $this->plugin->filterComment('"odkaz":https://example.com');
+
+        self::assertStringContainsString('href="https://example.com"', $html);
+        self::assertStringContainsString('nofollow', $html);
+    }
+
+    #[Test]
+    public function makeClickableIsRemovedFromCommentsWhenEnabled(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];
+
+        $this->plugin->disableExtraTypographyFilters(true);
+        $this->plugin->restoreExtraTypographyFilters();
+
+        // Odebrané filtry se při obnově přidají zpět; vrátit se mohl jen ten, který se odebral.
+        $callbacks = array_column(\WpTexyStubs::$filters['comment_text'] ?? [], 'callback');
+
+        self::assertContains('make_clickable', $callbacks);
+    }
+
+    #[Test]
+    public function makeClickableStaysWhenCommentsAreDisabled(): void
+    {
+        $this->plugin->disableExtraTypographyFilters(true);
+        $this->plugin->restoreExtraTypographyFilters();
+
+        $callbacks = array_column(\WpTexyStubs::$filters['comment_text'] ?? [], 'callback');
+
+        self::assertNotContains('make_clickable', $callbacks);
     }
 
     #[Test]
@@ -100,6 +137,7 @@ final class PluginOtherContentTest extends TestCase
 
         PostMeta::set($post->ID, false);
         $html = $this->plugin->filterContent('<p>Text</p>');
+        $html = $this->plugin->texturizeOtherContent($html);
         $this->plugin->applyRemovedWpautop($html);
 
         self::assertSame(1, \WpTexyStubs::$wptexturizeCalls);

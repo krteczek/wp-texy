@@ -49,14 +49,19 @@ final class PluginContentTest extends TestCase
         return $post;
     }
 
+    /**
+     * Stejná pořadí a priority, s jakými je filtry registruje Plugin.
+     */
     private function applyContent(string $content): string
     {
-        add_filter('the_content', [$this->plugin, 'filterContent'], 9);
+        add_filter('the_content', [$this->plugin, 'filterContent'], 5);
+        add_filter('the_content', [$this->plugin, 'texturizeOtherContent'], 9);
 
         try {
             return \apply_filters('the_content', $content);
         } finally {
-            remove_filter('the_content', [$this->plugin, 'filterContent'], 9);
+            remove_filter('the_content', [$this->plugin, 'filterContent'], 5);
+            remove_filter('the_content', [$this->plugin, 'texturizeOtherContent'], 9);
         }
     }
 
@@ -87,13 +92,55 @@ final class PluginContentTest extends TestCase
     }
 
     #[Test]
+    public function foreignStringIsNotRenderedAsTexy(): void
+    {
+        $this->texyPost();
+
+        $foreign = '<div class="widget">**Cizi** text z widgetu</div>';
+
+        self::assertSame($foreign, $this->plugin->filterContent($foreign));
+    }
+
+    #[Test]
+    public function emptyContentIsLeftAlone(): void
+    {
+        $this->texyPost();
+
+        self::assertSame('', $this->plugin->filterContent(''));
+    }
+
+    #[Test]
+    public function moreMarkerDoesNotPreventRendering(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "**Uvod** odstavec.\n\n<!--more-->\n\nPokracovani.";
+
+        // Takto obsah předává get_the_content(): značka <!--more--> je nahrazená spanem.
+        $content = "**Uvod** odstavec.\n\n<span id=\"more-10\"></span>\n\nPokracovani.";
+        $html = $this->plugin->filterContent($content);
+
+        self::assertStringContainsString('<strong>Uvod</strong>', $html);
+    }
+
+    #[Test]
+    public function nextpageSliceStillMatchesPostSource(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "Prvni strana.\n<!--nextpage-->\n**Druha** strana.";
+
+        $html = $this->plugin->filterContent("\n**Druha** strana.");
+
+        self::assertStringContainsString('<strong>Druha</strong>', $html);
+    }
+
+    #[Test]
     public function archiveExcerptFailsSafely(): void
     {
         $post = $this->texyPost();
         $post->post_content = "\xFF";
         \WpTexyStubs::$isArchive = true;
 
-        $html = $this->plugin->filterContent('bezpecny obsah');
+        $html = $this->plugin->filterContent("\xFF");
 
         self::assertStringContainsString('wp-texy-fallback', $html);
         self::assertStringNotContainsString('<script>', $html);
@@ -136,6 +183,22 @@ final class PluginContentTest extends TestCase
         PostMeta::set($post->ID, false);
         $this->applyContent('<p>Text</p>');
 
+        self::assertSame(1, \WpTexyStubs::$wptexturizeCalls);
+        self::assertSame(1, \WpTexyStubs::$wpautopCalls);
+    }
+
+    #[Test]
+    public function foreignStringOnTexyPageStillGetsTypography(): void
+    {
+        $this->texyPost();
+        $this->plugin->disableTypographyFilters();
+
+        \WpTexyStubs::$wptexturizeCalls = 0;
+        \WpTexyStubs::$wpautopCalls = 0;
+
+        $html = $this->applyContent('<p>Cizi text</p>');
+
+        self::assertSame('<p>Cizi text</p>', $html);
         self::assertSame(1, \WpTexyStubs::$wptexturizeCalls);
         self::assertSame(1, \WpTexyStubs::$wpautopCalls);
     }
@@ -220,13 +283,15 @@ final class PluginContentTest extends TestCase
     #[Test]
     public function removedTypographyFiltersSkipRenderedTexyContent(): void
     {
-        $this->texyPost();
+        $post = $this->texyPost();
+        $post->post_content = '**ahoj**';
         $this->plugin->disableTypographyFilters();
 
         \WpTexyStubs::$wptexturizeCalls = 0;
         \WpTexyStubs::$wpautopCalls = 0;
 
         $html = $this->plugin->filterContent('**ahoj**');
+        $html = $this->plugin->texturizeOtherContent($html);
         $html = $this->plugin->applyRemovedWpautop($html);
 
         self::assertStringContainsString('<strong>ahoj</strong>', $html);
