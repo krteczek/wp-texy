@@ -136,17 +136,68 @@ final class PluginContentTest extends TestCase
     }
 
     #[Test]
-    public function teaserWithMoreLinkIsRendered(): void
+    public function genuineMoreLinkInArchiveGivesExcerpt(): void
     {
         $post = $this->texyPost();
         $post->post_content = "**Uvod** odstavec.\n\n<!--more-->\n\nPokracovani.";
+        \WpTexyStubs::$isArchive = true;
 
         // Takto get_the_content() vypadá mimo detail: teaser a odkaz „pokračovat ve čtení“.
         $content = "**Uvod** odstavec.\n\n <a href=\"https://example.com/p/#more-10\" class=\"more-link\">Dalsi</a>";
         $html = $this->plugin->filterContent($content);
 
-        self::assertStringContainsString('<strong>Uvod</strong>', $html);
-        self::assertStringNotContainsString('Pokracovani', $html);
+        self::assertStringContainsString('wp-texy-excerpt', $html);
+        self::assertStringNotContainsString('more-link', $html);
+    }
+
+    #[Test]
+    public function forgedMoreLinkIsNotAcceptedOutsideArchive(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "**Uvod** odstavec.\n\n<!--more-->\n\nPokracovani.";
+
+        $forged = "**Uvod** odstavec.\n\n <a href=\"https://evil.example/#more-10\" class=\"more-link\"><script>alert(1)</script></a>";
+
+        // Mimo archiv se nic neodstraňuje: obsah neodpovídá zdroji, takže se nevykreslí.
+        self::assertSame($forged, $this->plugin->filterContent($forged));
+    }
+
+    #[Test]
+    public function moreLinkWithNestedHtmlCannotHideContent(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "**Uvod** odstavec.\n\n<!--more-->\n\nPokracovani.";
+
+        $forged = "**Uvod** odstavec.\n\n <a href=\"#more-10\" class=\"more-link\">x</a><script>alert(1)</script><a href=\"#\">y</a>";
+
+        self::assertSame($forged, $this->plugin->filterContent($forged));
+    }
+
+    #[Test]
+    public function forgedMoreLinkNeverReachesTexyInArchive(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "**Uvod** odstavec.\n\n<!--more-->\n\nPokracovani.";
+        \WpTexyStubs::$isArchive = true;
+
+        $forged = "**Uvod** odstavec.\n\n <a href=\"https://evil.example/#more-10\" class=\"more-link\"><script>alert(1)</script></a>";
+        $html = $this->plugin->filterContent($forged);
+
+        // V archivu se výpis dělá ze zdroje příspěvku; z $content se nevykreslí nic.
+        self::assertStringContainsString('wp-texy-excerpt', $html);
+        self::assertStringNotContainsString('evil.example', $html);
+        self::assertStringNotContainsString('<script>', $html);
+    }
+
+    #[Test]
+    public function repeatedMoreAnchorIsNotAccepted(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "**Uvod** odstavec.\n\n<!--more-->\n\nPokracovani.";
+
+        $forged = "**Uvod** odstavec.\n\n<span id=\"more-10\"></span><span id=\"more-10\"></span>\n\nPokracovani.";
+
+        self::assertSame($forged, $this->plugin->filterContent($forged));
     }
 
     #[Test]
