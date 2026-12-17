@@ -57,6 +57,31 @@ function wp_kses_allowed_html(string $context = 'post'): array
     return [];
 }
 
+function wp_kses_post(string $data): string
+{
+    return '';
+}
+
+function force_balance_tags(string $text): string
+{
+    return '';
+}
+
+function strip_shortcodes(string $content): string
+{
+    return '';
+}
+
+function excerpt_remove_blocks(string $content): string
+{
+    return '';
+}
+
+function excerpt_remove_footnotes(string $content): string
+{
+    return '';
+}
+
 function esc_html(string $text): string
 {
     return '';

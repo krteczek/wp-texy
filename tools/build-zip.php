@@ -88,6 +88,22 @@ function copyTree(string $source, string $target, array $excludeTopLevel = []): 
 }
 
 /**
+ * Do produkčního archivu nesmějí proniknout dočasné debug soubory.
+ *
+ * @param array<string, string> $files Map of archive path => source path.
+ */
+function validateArchiveFiles(array $files): void
+{
+    foreach (array_keys($files) as $name) {
+        $basename = strtolower(basename(str_replace('\\', '/', $name)));
+
+        if ($basename === 'debug.php' || str_ends_with($basename, '.log')) {
+            fail('ZIP by obsahoval debug soubor: ' . $name);
+        }
+    }
+}
+
+/**
  * @param array<string, string> $files Map of archive path => source path.
  */
 function writeDeterministicZip(string $path, array $files): void
@@ -257,6 +273,7 @@ function buildArchive(string $root, string $tempDir): string
         $files[$relative] = $item->getPathname();
     }
 
+    validateArchiveFiles($files);
     writeDeterministicZip($zipPath, $files);
 
     if (!class_exists(PharData::class)) {

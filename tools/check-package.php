@@ -93,6 +93,12 @@ foreach (new RecursiveIteratorIterator($zip) as $file) {
         }
     }
 
+    $basename = strtolower(basename($entry));
+
+    if ($basename === 'debug.php' || str_ends_with($basename, '.log')) {
+        fail('ZIP obsahuje debug soubor: ' . $entry);
+    }
+
     $count++;
 }
 

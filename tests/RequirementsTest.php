@@ -45,6 +45,7 @@ final class RequirementsTest extends TestCase
             ['6.5'],
             ['6.9-RC3'],
             ['5.8'],
+            ['8.0'],
         ];
     }
 
@@ -59,13 +60,12 @@ final class RequirementsTest extends TestCase
             ['7.1-beta2'],
             ['7.0-RC1'],
             ['7.2'],
-            ['8.0'],
         ];
     }
 
     #[Test]
     #[DataProvider('unsupportedVersions')]
-    public function olderWordPressIsRejected(string $version): void
+    public function unsupportedWordPressIsRejected(string $version): void
     {
         $GLOBALS['wp_version'] = $version;
 
@@ -74,7 +74,7 @@ final class RequirementsTest extends TestCase
 
     #[Test]
     #[DataProvider('supportedVersions')]
-    public function wordPressSevenAndNewerIsAccepted(string $version): void
+    public function wordPressSevenIsAccepted(string $version): void
     {
         $GLOBALS['wp_version'] = $version;
 

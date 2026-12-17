@@ -26,7 +26,7 @@ The plugin provides:
 
 WP Texy! works without any editor plugin. Editor integrations are separate projects that consume its public API; WP Texy! does not know or depend on a specific editor.
 
-Requirements: WordPress 7.0 or newer and PHP 8.4 or newer. Older versions are not supported and not tested.
+Requirements: WordPress 7.x, minimum 7.0, and PHP 8.4 or newer. WordPress 6.x and 8.x are not supported and are refused at startup; beta and RC builds of the 7.x series are accepted.
 
 == Third-party software ==
 
@@ -42,7 +42,7 @@ WP Texy! bundles the Texy! text-to-HTML engine.
 == Installation ==
 
 1. Upload the `wp-texy` directory to `/wp-content/plugins/`, or install the release ZIP through *Plugins → Add New*.
-2. Activate the plugin through the *Plugins* screen. The site must run WordPress 7.0 or newer and PHP 8.4 or newer.
+2. Activate the plugin through the *Plugins* screen. The site must run WordPress 7.x (at least 7.0) and PHP 8.4 or newer.
 3. Go to *Settings → WP Texy!* and choose which post types are processed as Texy.
 4. Write content in the Texy! syntax. The plugin disables the block editor and TinyMCE for Texy post types, so the source stays intact.
 
@@ -52,7 +52,7 @@ Release ZIPs already contain the production `vendor/` directory. When deploying 
 
 = Which WordPress versions are supported? =
 
-WordPress 7.0 and newer. The plugin refuses to start on older versions and shows a notice in the admin instead.
+WordPress 7.x only. The minimum supported version is WordPress 7.0; the plugin is tested up to WordPress 7.2. Beta and RC builds of the 7.x series are accepted. WordPress 6.x and 8.x are refused at startup with an admin notice.
 
 = Does it work with Gutenberg? =
 

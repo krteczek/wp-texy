@@ -4,8 +4,11 @@
 - **Verze pluginu:** 0.1.0
 - **Veřejné API:** 1
 - **Minimální PHP:** 8.4
+- **Minimální WordPress:** 7.0
+- **Testováno do WordPressu:** 7.2
+- **Podporovaná řada WordPressu:** 7.x (beta a RC řady 7 jsou podporované)
 - **Engine:** Texy! 4.x
-- **Poslední aktualizace:** 2026-12-11
+- **Poslední aktualizace:** 2026-12-18
 
 Tento soubor je jediný zdroj pravdy o architektuře WP Texy!. Nahrazuje dřívější `ARCHITECTURE-AUDIT.md`; historie změn je v `CHANGELOG.md`.
 
@@ -126,9 +129,9 @@ Profil se odvozuje z capability autora (`Profiles::forUser()`), nikdy z aktuáln
 
 U příspěvku je uložen **celý snapshot politiky** v metadatu `_wp_texy_policy` (JSON) včetně verze. Samostatné `_wp_texy_policy_version` není potřeba.
 
-Snapshot se vytvoří při uložení příspěvku podle oprávnění autora. Render čte snapshot, takže upgrade pluginu ani změna definice profilů nemění vykreslení staršího obsahu; migrace je vědomé rozhodnutí.
+Snapshot se vytvoří při uložení příspěvku podle oprávnění autora. Render snapshot použije jen tehdy, když je podmnožinou aktuální politiky autora; URL politika a nofollow se vždy přebírají z aktuální politiky. Upgrade pluginu ani změna definice profilů tak nemůže použít širší práva, než autor má nyní.
 
-Změna oprávnění autora bez dalšího uložení obsah nezmění. Je to vědomé pravidlo (žádné tiché zvýšení práv); revalidace na pozadí je otevřený úkol.
+Změna oprávnění autora se projeví při dalším renderu i bez dalšího uložení příspěvku: snapshot, který by byl širší než aktuální politika, se ignoruje.
 
 ## 6. Ukládání a vykreslování obsahu
 
@@ -153,15 +156,17 @@ WP Texy! proto pro požadavek, který ukládá Texy zdroj:
 
 KSES se nikdy nevypíná globálně ani pro jiné post typy. Obsah se ukládá beze změny; kontrola se přesouvá do renderu.
 
+Proto render rozlišuje ověřený obsah příspěvku od cizího řetězce. Obsah, který nelze přesně odvodit z uloženého zdroje, se do Texy nepředá a projde standardním post KSES (`wp_kses_post()`); nikdy se nevypíše jako surové HTML.
+
 ### 6.3 Renderovací pipeline
 
-1. WordPress předá obsah do `the_content` (priorita 9).
-2. WP Texy! zjistí, zda je příspěvek označen jako Texy.
+1. WordPress předá obsah do filtru `the_content`; WP Texy! běží na prioritě 5, tedy před `do_blocks` (9) a oEmbedem.
+2. WP Texy! zjistí, zda je aktuální příspěvek označen jako Texy.
 3. U heslem chráněného příspěvku vrátí `$content` (formulář), nikdy ne zdroj.
-4. Použije `$content`, který už prošel rozdělením na `<!--more-->` a `<!--nextpage-->`.
-5. Ověří autora a načte snapshot politiky.
-6. Texy převede zdroj do HTML s HTML a URL politikou.
-7. Výsledek se vrátí; při chybě se vrátí escapovaný zdroj (`Renderer::fallback()`), nikdy surové HTML.
+4. Ověří původ `$content`: musí přesně odpovídat některému tvaru, který WordPress umí vyrobit z `post_content` (raw zdroj pro REST, stránky po `content_pagination`, `more`/`nextpage` včetně blokových značek, `force_balance_tags()`, výňatkový pipeline, archivní odkaz `the_content_more_link`). Při neshodě obsah do Texy nevstoupí a projde `wp_kses_post()`; nikdy se nepředá surové HTML.
+5. Ověří autora, načte snapshot politiky a použije jej jen v rozsahu aktuálních práv autora.
+6. Texy převede zdroj do HTML s HTML a URL politikou. V archivu se plný výpis nedělá, použije se textový excerpt ze zdroje bez shortcodů.
+7. Výsledek se vrátí; při chybě renderu se vrátí escapovaný zdroj (`Renderer::fallback()`), nikdy surové HTML.
 
 ### 6.4 WordPress filtry
 
@@ -318,7 +323,7 @@ php tools/build-zip.php
 
 Výsledkem je `build/wp-texy.zip` s `texy.php`, `uninstall.php`, `src/`, `languages/`, `vendor/`, `readme.txt`, licencí a changelogem. Testy, dokumentace, PHPStan/PHPUnit konfigurace a vývojové balíčky se do ZIPu nekopírují.
 
-Build nejdřív ověří povinné soubory, runtime Texy a nepřítomnost vývojových závislostí, poté sestaví archiv deterministicky (pevné timestampy, seřazené položky) do dočasného adresáře. Předchozí ZIP se atomicky nahradí až po úspěšném ověření; při chybě zůstane zachovaný. `tools/check-package.php` kontroluje strukturu hotového archivu.
+Build nejdřív ověří povinné soubory, runtime Texy a nepřítomnost vývojových závislostí, poté sestaví archiv deterministicky (pevné timestampy, seřazené položky) do dočasného adresáře. Předchozí ZIP se atomicky nahradí až po úspěšném ověření; při chybě zůstane zachovaný. `tools/check-package.php` kontroluje strukturu hotového archivu. Build i kontrola balíčku odmítnou `debug.php` a soubory `*.log`; do produkční distribuce nepatří.
 
 Workflow `.github/workflows/release.yml` se spouští na tag `v*`, ověří shodu tagu s hlavičkou, konstantou `WP_TEXY_VERSION` i `Stable tag`, sestaví ZIP, zkontroluje jeho strukturu a determinismus, nainstaluje balíček do čistého WordPressu a přiloží ZIP k GitHub Release.
 
@@ -327,8 +332,8 @@ Workflow `.github/workflows/release.yml` se spouští na tag `v*`, ověří shod
 Projekt používá PHP 8.4 a Texy 4.x.
 
 - PHPStan level 8 + strict a deprecation rules;
-- PHPUnit unit: 141 testů / 272 tvrzení (`phpunit.xml`);
-- PHPUnit integrační: 14 testů / 60 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
+- PHPUnit unit: 196 testů / 368 tvrzení (`phpunit.xml`);
+- PHPUnit integrační: 30 testů / 117 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;
 - package CI job sestaví ZIP, ověří strukturu, determinismus, čistou instalaci a vykreslení Texy;

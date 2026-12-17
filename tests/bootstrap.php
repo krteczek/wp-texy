@@ -222,6 +222,26 @@ function get_current_screen(): mixed
     return WpTexyStubs::$screen;
 }
 
+/**
+ * Minimální náhrada wp_kses_post() pro unit testy.
+ *
+ * Reálný WordPress uplatní celý post allow-list; zde stačí odstranit
+ * spustitelný obsah a nebezpečné atributy, aby testy rozlišily sanitizaci
+ * od escapování a ověřily zachování běžného HTML.
+ */
+function wp_kses_post(string $data): string
+{
+    $data = preg_replace('~<(script|style)\b[^>]*>.*?(?:</\1>|$)~is', '', $data) ?? $data;
+    $data = preg_replace('~\son[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)~i', '', $data) ?? $data;
+    $data = preg_replace(
+        '~\s+(?:href|src)\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|\'\s*(?:javascript|vbscript|data):[^\']*\')~i',
+        '',
+        $data,
+    ) ?? $data;
+
+    return $data;
+}
+
 function get_post(mixed $post = null): mixed
 {
     $current = WpTexyStubs::$post;

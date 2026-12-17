@@ -19,6 +19,9 @@ final class ContentPipelineIntegrationTest extends TestCase
     /** @var list<int> */
     private array $postIds = [];
 
+    /** @var list<int> */
+    private array $userIds = [];
+
     protected function setUp(): void
     {
         if (!defined('WP_TEXY_INTEGRATION_AVAILABLE') || WP_TEXY_INTEGRATION_AVAILABLE !== true) {
@@ -33,6 +36,16 @@ final class ContentPipelineIntegrationTest extends TestCase
         }
 
         $this->postIds = [];
+
+        if ($this->userIds !== []) {
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+
+            foreach ($this->userIds as $userId) {
+                wp_delete_user($userId);
+            }
+
+            $this->userIds = [];
+        }
     }
 
     private function createPost(string $content): \WP_Post
@@ -44,6 +57,64 @@ final class ContentPipelineIntegrationTest extends TestCase
             'post_type' => 'post',
             'post_author' => 1,
         ], true);
+
+        if (is_wp_error($postId)) {
+            self::fail('Nepodařilo se vytvořit příspěvek: ' . $postId->get_error_message());
+        }
+
+        update_post_meta((int) $postId, '_wp_texy', 1);
+        $this->postIds[] = (int) $postId;
+
+        $post = get_post((int) $postId);
+        self::assertInstanceOf(\WP_Post::class, $post);
+
+        return $post;
+    }
+
+    private function createUntrustedAuthor(): int
+    {
+        $suffix = strtolower(wp_generate_password(12, false, false));
+
+        $userId = wp_insert_user([
+            'user_login' => 'wp_texy_' . $suffix,
+            'user_pass' => wp_generate_password(32),
+            'user_email' => 'wp_texy_' . $suffix . '@example.com',
+            'role' => 'author',
+        ]);
+
+        if (is_wp_error($userId)) {
+            self::fail('Nepodařilo se vytvořit autora: ' . $userId->get_error_message());
+        }
+
+        $this->userIds[] = (int) $userId;
+
+        return (int) $userId;
+    }
+
+    /**
+     * Vloží příspěvek se surovým HTML obsahem, jako při Texy uložení bez KSES.
+     */
+    private function createRawPost(string $content, int $authorId): \WP_Post
+    {
+        $hadKses = has_filter('content_save_pre', 'wp_filter_post_kses') !== false;
+
+        if ($hadKses) {
+            remove_filter('content_save_pre', 'wp_filter_post_kses');
+        }
+
+        try {
+            $postId = wp_insert_post([
+                'post_title' => 'WP Texy raw content',
+                'post_content' => wp_slash($content),
+                'post_status' => 'publish',
+                'post_type' => 'post',
+                'post_author' => $authorId,
+            ], true);
+        } finally {
+            if ($hadKses) {
+                add_filter('content_save_pre', 'wp_filter_post_kses');
+            }
+        }
 
         if (is_wp_error($postId)) {
             self::fail('Nepodařilo se vytvořit příspěvek: ' . $postId->get_error_message());
@@ -178,5 +249,152 @@ final class ContentPipelineIntegrationTest extends TestCase
 
         self::assertStringNotContainsString('<strong>', $html);
         self::assertStringContainsString('**Cizi**', $html);
+    }
+
+    #[Test]
+    public function singularBlockNextpageMarkersRenderTexyWithoutRawScript(): void
+    {
+        $authorId = $this->createUntrustedAuthor();
+        $post = $this->createRawPost(
+            "**Strana** <script>window.__xss=1</script>\n\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n\n**Druha**",
+            $authorId,
+        );
+
+        self::assertStringContainsString('<script>', $post->post_content);
+
+        $html = $this->inQuery($post, true, static fn (): string => apply_filters('the_content', get_the_content()));
+
+        self::assertStringContainsString('<strong>Strana</strong>', $html);
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringNotContainsString('<strong>Druha</strong>', $html);
+    }
+
+    #[Test]
+    public function secondPageWithBlockNextpageMarkersRendersTexy(): void
+    {
+        $post = $this->createPost("**Prvni**\n\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n\n**Druha**");
+
+        $html = $this->inQuery($post, true, static fn (): string => apply_filters('the_content', get_the_content()), 2);
+
+        self::assertStringContainsString('<strong>Druha</strong>', $html);
+        self::assertStringNotContainsString('Prvni', $html);
+    }
+
+    #[Test]
+    public function archiveTeaserWithUnclosedHtmlRendersExcerptWithoutScript(): void
+    {
+        $authorId = $this->createUntrustedAuthor();
+        $post = $this->createRawPost(
+            "<b>Teaser <script>window.__xss=1</script> **tucny**\n\n<!--more-->\n\nTelo",
+            $authorId,
+        );
+
+        $html = $this->inQuery($post, false, static fn (): string => apply_filters('the_content', get_the_content()));
+
+        self::assertStringContainsString('wp-texy-excerpt', $html);
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringNotContainsString('<strong>', $html);
+    }
+
+    #[Test]
+    public function archiveWithCustomMoreLinkRendersExcerpt(): void
+    {
+        $authorId = $this->createUntrustedAuthor();
+        $post = $this->createRawPost(
+            "<b>Teaser <script>window.__xss=1</script> **tucny**\n\n<!--more-->\n\nTelo",
+            $authorId,
+        );
+
+        $filter = static function (string $link): string {
+            return '<span class="more-wrap">' . $link . '</span>';
+        };
+
+        add_filter('the_content_more_link', $filter);
+
+        try {
+            $html = $this->inQuery($post, false, static fn (): string => apply_filters('the_content', get_the_content()));
+        } finally {
+            remove_filter('the_content_more_link', $filter);
+        }
+
+        self::assertStringContainsString('wp-texy-excerpt', $html);
+        self::assertStringNotContainsString('<script>', $html);
+    }
+
+    #[Test]
+    public function archiveWithMoreBlockMarkersRendersExcerpt(): void
+    {
+        $post = $this->createPost("**Teaser**\n\n<!-- wp:more -->\n<!--more-->\n<!-- /wp:more -->\n\n**Telo**");
+
+        $html = $this->inQuery($post, false, static fn (): string => apply_filters('the_content', get_the_content()));
+
+        self::assertStringContainsString('wp-texy-excerpt', $html);
+        self::assertStringNotContainsString('**', $html);
+    }
+
+    #[Test]
+    public function contentPaginationFilterIsRespectedByProvenanceCheck(): void
+    {
+        $post = $this->createPost('**Puvodni**');
+        $postId = $post->ID;
+
+        $filter = static function (array $pages, \WP_Post $filterPost) use ($postId): array {
+            if ($filterPost->ID === $postId) {
+                $pages[count($pages) - 1] .= "\n\n**Doplneno**";
+            }
+
+            return $pages;
+        };
+
+        add_filter('content_pagination', $filter, 10, 2);
+
+        try {
+            $html = $this->inQuery($post, true, static fn (): string => apply_filters('the_content', get_the_content()));
+        } finally {
+            remove_filter('content_pagination', $filter, 10);
+        }
+
+        self::assertStringContainsString('<strong>Puvodni</strong>', $html);
+        self::assertStringContainsString('<strong>Doplneno</strong>', $html);
+    }
+
+    #[Test]
+    public function automaticExcerptWithBlockMarkupRemainsSafe(): void
+    {
+        $post = $this->createPost("**Uvod**\n\n<!-- wp:paragraph --><p>Text odstavce</p><!-- /wp:paragraph -->");
+
+        $excerpt = $this->inQuery($post, false, static fn (): string => wp_trim_excerpt('', $post));
+
+        self::assertStringContainsString('Uvod', $excerpt);
+        self::assertStringNotContainsString('**', $excerpt);
+    }
+
+    #[Test]
+    public function foreignScriptedContentIsSanitizedNotRendered(): void
+    {
+        $post = $this->createPost('Text');
+
+        $html = $this->inQuery(
+            $post,
+            true,
+            static fn (): string => apply_filters('the_content', '<div class="widget"><script>alert(1)</script>**Cizi**</div>'),
+        );
+
+        self::assertStringContainsString('<div class="widget">', $html);
+        self::assertStringContainsString('**Cizi**', $html);
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringNotContainsString('<strong>Cizi</strong>', $html);
+    }
+
+    #[Test]
+    public function legitimateHtmlInMatchedTexyContentIsPreserved(): void
+    {
+        $authorId = $this->createUntrustedAuthor();
+        $post = $this->createRawPost('<div>**Tucne**</div>', $authorId);
+
+        $html = $this->inQuery($post, true, static fn (): string => apply_filters('the_content', get_the_content()));
+
+        self::assertStringContainsString('<div>', $html);
+        self::assertStringContainsString('<strong>Tucne</strong>', $html);
     }
 }

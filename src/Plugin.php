@@ -38,6 +38,12 @@ final class Plugin
 
     private Cache $cache;
 
+    /** @var array<int, list<string>> Stránky po filtru content_pagination pro jednotlivé příspěvky. */
+    private array $paginationSnapshots = [];
+
+    /** @var array<int, list<string>> Skutečné odkazy „pokračovat ve čtení“ pro jednotlivé příspěvky. */
+    private array $moreLinkSnapshots = [];
+
     /** @var list<array{hook: string, callback: string, priority: int}> */
     private array $removedTypographyFilters = [];
 
@@ -109,6 +115,10 @@ final class Plugin
         add_action('save_post', [$this, 'saveMetaBox'], 10, 3);
         add_action('save_post', [$this, 'ensurePolicy'], 20);
         add_filter('rest_pre_dispatch', [$this, 'restDisableTypography'], 10, 3);
+        // Zachytí skutečný výsledek WordPress transformací, aby kontrola původu
+        // nemusela znovu spouštět cizí filtry.
+        add_filter('content_pagination', [$this, 'rememberPagination'], PHP_INT_MAX, 2);
+        add_filter('the_content_more_link', [$this, 'rememberMoreLink'], PHP_INT_MAX);
 
         if (is_admin()) {
             (new SettingsPage($this, $this->settings, $this->cache))->register();
@@ -182,7 +192,9 @@ final class Plugin
         }
 
         if (!$this->matchesPostSource($content, $post)) {
-            return $content;
+            // Neověřený obsah nesmí projít jako surové HTML: Texy zdroj mohl
+            // při uložení obejít KSES. Necháme ho projít standardním post KSES.
+            return $this->sanitizeUnverifiedContent($content);
         }
 
         $this->texyRendered = true;
@@ -232,6 +244,60 @@ final class Plugin
     }
 
     /**
+     * Zapamatuje stránky přesně tak, jak je vrátil filtr content_pagination.
+     */
+    public function rememberPagination(mixed $pages, mixed $post = null): mixed
+    {
+        if (!$post instanceof \WP_Post || !is_array($pages)) {
+            return $pages;
+        }
+
+        $clean = [];
+
+        foreach ($pages as $page) {
+            if (is_string($page)) {
+                $clean[] = $page;
+            }
+        }
+
+        if ($clean !== []) {
+            $this->paginationSnapshots[$post->ID] = $clean;
+        }
+
+        return $pages;
+    }
+
+    /**
+     * Zapamatuje finální podobu odkazu „pokračovat ve čtení“.
+     */
+    public function rememberMoreLink(string $link): string
+    {
+        $postId = 0;
+
+        if (preg_match('~#more-(\d+)~', $link, $matches) === 1) {
+            $postId = (int) $matches[1];
+        } else {
+            $post = get_post();
+
+            if ($post instanceof \WP_Post) {
+                $postId = $post->ID;
+            }
+        }
+
+        if ($postId > 0) {
+            if (!isset($this->moreLinkSnapshots[$postId])) {
+                $this->moreLinkSnapshots[$postId] = [];
+            }
+
+            if (!in_array($link, $this->moreLinkSnapshots[$postId], true)) {
+                $this->moreLinkSnapshots[$postId][] = $link;
+            }
+        }
+
+        return $link;
+    }
+
+    /**
      * Zdroj pro archivní výpis: shortcody se z něj odstraní, aby se jejich
      * zápis neobjevil ve výpisu jako text.
      */
@@ -259,15 +325,10 @@ final class Plugin
     /**
      * Je $content přesně ten text, který WordPress vyrobil ze zdroje tohoto příspěvku?
      *
-     * Pravidlo: do Texy se smí předat jen řetězec, který se shoduje s očekávaným
-     * úsekem zdroje. Proto se z $content před porovnáním nic neodstraňuje; co
-     * se ověřilo, je přesně to, co se vykreslí.
-     *
-     * Jediná výjimka je archiv. Tam WordPress za teaser přidává odkaz „pokračovat
-     * ve čtení“, jehož podobu nezná ani tento plugin (mění ji téma). Archivní
-     * větev filterContent() ale $content nevykresluje, výpis se dělá ze zdroje
-     * příspěvku, takže odkaz do Texy nikdy nepřijde. Tu výjimku smí používat
-     * jen cesta, která $content nepoužije.
+     * Ověřuje se jen řetězec, který může vzniknout z uloženého zdroje. Známé
+     * transformace WordPressu (content_pagination, more/nextpage včetně blokových
+     * značek, force_balance_tags, výňatkový pipeline) se porovnávají přímo.
+     * Neznámý obsah se do Texy nepředá a filterContent() ho sanitizuje.
      */
     private function matchesPostSource(string $content, \WP_Post $post): bool
     {
@@ -289,6 +350,23 @@ final class Plugin
             return false;
         }
 
+        return $this->matchesArchiveContent($candidate, $post);
+    }
+
+    /**
+     * Archivní obsah může obsahovat vygenerovaný odkaz „pokračovat ve čtení“
+     * a být kvůli neuzavřeným značkám přeformátovaný přes force_balance_tags().
+     * Porovnává se buď přesně s uloženým finálním odkazem, nebo se odkaz
+     * bezpečně oddělí a zbytek se porovná se známým teaserem.
+     */
+    private function matchesArchiveContent(string $candidate, \WP_Post $post): bool
+    {
+        foreach ($this->expectedArchiveSegments($post) as $segment) {
+            if ($candidate === $segment) {
+                return true;
+            }
+        }
+
         $teaser = $this->withoutTrailingMoreLink($candidate, $post->ID);
 
         return $teaser !== null && $this->isExpectedSegment($teaser, $post);
@@ -299,13 +377,8 @@ final class Plugin
      */
     private function isExpectedSegment(string $candidate, \WP_Post $post): bool
     {
-        foreach ($this->expectedSegments($post->post_content, $post->ID) as $segment) {
+        foreach ($this->expectedSegments($post->post_content, $post) as $segment) {
             if ($candidate === $segment) {
-                return true;
-            }
-
-            // wp_trim_excerpt() před the_content odstraňuje shortcody.
-            if (function_exists('strip_shortcodes') && $candidate === trim(strip_shortcodes($segment))) {
                 return true;
             }
         }
@@ -314,14 +387,15 @@ final class Plugin
     }
 
     /**
-     * Teaser bez odkazu „pokračovat ve čtení“ na konci, nebo null.
+     * Teaser bez odkazu „pokračovat ve čtení“, nebo null.
      *
      * Používá se jen k rozhodnutí, jestli jde o obsah příspěvku, nikdy
-     * k přípravě textu pro Texy.
+     * k přípravě textu pro Texy. Odkazem může být i obalený odkaz s dalšími
+     * atributy; samotný odkaz se nikdy nevykresluje.
      */
     private function withoutTrailingMoreLink(string $content, int $postId): ?string
     {
-        $pattern = '~^(.*?) ?<a href="[^"]*#more-' . $postId . '" class="more-link">.*</a>$~s';
+        $pattern = '~^(.*?)\s*<a\b[^>]*\bhref="[^"]*#more-' . $postId . '"[^>]*>.*?</a>(?:\s|</[a-z][^>]*>)*$~is';
 
         if (preg_match($pattern, $content, $matches) !== 1) {
             return null;
@@ -334,44 +408,192 @@ final class Plugin
      * Texty, které smí WordPress předat filtru the_content pro daný zdroj.
      * Všechny jsou ořezané, stejně jako porovnávaný obsah.
      *
-     * Rozdělení kopíruje setup_postdata() (stránky) a get_the_content() (teaser).
+     * @return list<string>
+     */
+    private function expectedSegments(string $source, \WP_Post $post): array
+    {
+        $anchor = '<span id="more-' . $post->ID . '"></span>';
+
+        $segments = [$source]; // REST předává celý zdroj
+
+        foreach ($this->expectedPages($source, $post) as $page) {
+            $segments[] = $page;
+
+            foreach ($this->morePageVariants($page) as $pageVariant) {
+                $more = $this->splitMore($pageVariant);
+
+                if ($more === null) {
+                    continue;
+                }
+
+                [$teaser, $rest] = $more;
+
+                $segments[] = $teaser;
+                $segments[] = $teaser . $anchor . $rest;     // detail
+                $segments[] = $anchor . $rest;                // <!--noteaser-->
+                $segments[] = $this->balanceTags($teaser);   // archiv bez odkazu (wp_trim_excerpt)
+            }
+        }
+
+        return $this->normalizeSegments($this->withExcerptVariants($segments));
+    }
+
+    /**
+     * Archivní varianty s finálním odkazem „pokračovat ve čtení“.
+     *
+     * Odkaz se nezískává zpětným voláním filtrů, ale zachycením jejich
+     * skutečného výsledku. Tím se respektuje i vlastní markup tématu.
      *
      * @return list<string>
      */
-    private function expectedSegments(string $source, int $postId): array
+    private function expectedArchiveSegments(\WP_Post $post): array
     {
-        $anchor = '<span id="more-' . $postId . '"></span>';
+        $links = $this->moreLinkSnapshots[$post->ID] ?? [];
 
-        $segments = [$source]; // REST předává celý zdroj
+        if ($links === []) {
+            return [];
+        }
+
+        $segments = [];
+
+        foreach ($this->expectedPages($post->post_content, $post) as $page) {
+            foreach ($this->morePageVariants($page) as $pageVariant) {
+                $more = $this->splitMore($pageVariant);
+
+                if ($more === null) {
+                    continue;
+                }
+
+                $teaser = $more[0];
+
+                foreach ($links as $link) {
+                    $segments[] = $this->balanceTags($teaser . $link);
+                }
+            }
+        }
+
+        return $this->normalizeSegments($segments);
+    }
+
+    /**
+     * Stránky po stejné normalizaci, jakou dělá WP_Query::generate_postdata(),
+     * včetně skutečného výsledku filtru content_pagination.
+     *
+     * @return list<string>
+     */
+    private function expectedPages(string $source, \WP_Post $post): array
+    {
         $pages = [$source];
 
         if (str_contains($source, '<!--nextpage-->')) {
-            $normalized = str_replace(
+            $content = str_replace(
                 ["\n<!--nextpage-->\n", "\n<!--nextpage-->", "<!--nextpage-->\n"],
                 '<!--nextpage-->',
                 $source,
             );
-            $pages = explode('<!--nextpage-->', $normalized);
+            $content = str_replace(
+                ['<!-- wp:nextpage -->', '<!-- /wp:nextpage -->'],
+                '',
+                $content,
+            );
+
+            if (str_starts_with($content, '<!--nextpage-->')) {
+                $content = substr($content, 15);
+            }
+
+            $pages = explode('<!--nextpage-->', $content);
         }
 
-        foreach ($pages as $page) {
-            $segments[] = $page;
+        $clean = [];
 
-            if (preg_match('/<!--more(.*?)?-->/', $page, $matches) !== 1) {
+        foreach ($pages as $page) {
+            $clean[] = $page;
+        }
+
+        foreach ($this->paginationSnapshots[$post->ID] ?? [] as $page) {
+            $clean[] = $page;
+        }
+
+        return $clean;
+    }
+
+    /**
+     * Varianty stránky s blokovými značkami core/more a bez nich.
+     * WordPress je odstraní jen v některých případech, proto se berou obě.
+     *
+     * @return list<string>
+     */
+    private function morePageVariants(string $page): array
+    {
+        $variants = [$page];
+        $withoutBlocks = preg_replace('/<!-- \/?wp:more(.*?) -->/', '', $page);
+
+        if (is_string($withoutBlocks) && $withoutBlocks !== $page) {
+            $variants[] = $withoutBlocks;
+        }
+
+        return $variants;
+    }
+
+    /**
+     * @return array{0: string, 1: string}|null
+     */
+    private function splitMore(string $page): ?array
+    {
+        if (preg_match('/<!--more(.*?)?-->/', $page, $matches) !== 1) {
+            return null;
+        }
+
+        $parts = explode($matches[0], $page, 2);
+
+        return [$parts[0], $parts[1] ?? ''];
+    }
+
+    private function balanceTags(string $value): string
+    {
+        return function_exists('force_balance_tags') ? force_balance_tags($value) : $value;
+    }
+
+    /**
+     * Varianty výňatkového pipeline: strip_shortcodes() → excerpt_remove_blocks()
+     * → excerpt_remove_footnotes().
+     *
+     * @param list<string> $segments
+     * @return list<string>
+     */
+    private function withExcerptVariants(array $segments): array
+    {
+        $variants = [];
+
+        foreach ($segments as $segment) {
+            $variants[] = $segment;
+
+            if (!function_exists('strip_shortcodes')) {
                 continue;
             }
 
-            // Zbytky bloku core/more po rozdělení by jinak zůstaly v obsahu.
-            $page = (string) preg_replace('/<!-- \/?wp:more(.*?) -->/', '', $page);
-            $parts = explode($matches[0], $page, 2);
-            $teaser = $parts[0];
-            $rest = $parts[1] ?? '';
+            $current = strip_shortcodes($segment);
+            $variants[] = $current;
 
-            $segments[] = $teaser;                        // archiv, wp_trim_excerpt()
-            $segments[] = $teaser . $anchor . $rest;     // detail
-            $segments[] = $anchor . $rest;                // <!--noteaser-->
+            if (function_exists('excerpt_remove_blocks')) {
+                $current = excerpt_remove_blocks($current);
+                $variants[] = $current;
+
+                if (function_exists('excerpt_remove_footnotes')) {
+                    $variants[] = excerpt_remove_footnotes($current);
+                }
+            }
         }
 
+        return $variants;
+    }
+
+    /**
+     * @param list<string> $segments
+     * @return list<string>
+     */
+    private function normalizeSegments(array $segments): array
+    {
         $trimmed = [];
 
         foreach ($segments as $segment) {
@@ -382,7 +604,20 @@ final class Plugin
             }
         }
 
-        return $trimmed;
+        return array_values(array_unique($trimmed));
+    }
+
+    /**
+     * Neověřený obsah se nesmí vypsat jako surové HTML: Texy zdroj mohl
+     * projít uložením bez KSES. Projde proto standardním post KSES.
+     */
+    private function sanitizeUnverifiedContent(string $content): string
+    {
+        if (function_exists('wp_kses_post')) {
+            return wp_kses_post($content);
+        }
+
+        return Renderer::fallback($content);
     }
 
     /**

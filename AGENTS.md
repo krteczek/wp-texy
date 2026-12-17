@@ -35,7 +35,9 @@ Podporovaná platforma
 
 - Minimální deklarovaná verze: WordPress 7.0.
 - Cílová platforma: aktuální stabilní vydání WordPressu 7.x.
+- Podporované jsou pouze hlavní verze 7; beta a RC řady 7 jsou akceptované.
 - Starší hlavní verze WordPressu nejsou podporovány.
+- Hlavní verze 8 a novější jsou také odmítnuté (fail closed), dokud projekt tuto řadu výslovně nepodpoří.
 - Kompatibilitu se zastaralými verzemi není nutné zachovávat.
 - Uživatelé musí udržovat WordPress aktualizovaný na aktuální podporované vydání 7.x.
 

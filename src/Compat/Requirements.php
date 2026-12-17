@@ -22,6 +22,9 @@ final class Requirements
     /** Nejnižší podporovaná verze WordPressu. Starší se nepodporují a netestují. */
     public const MIN_WP = '7.0';
 
+    /** Jediná podporovaná hlavní verze WordPressu. Starší ani novější řady nejsou podporované. */
+    public const SUPPORTED_WP_MAJOR = '7';
+
     /**
      * Třída, podle které poznáme, že je knihovna Texy dostupná.
      * Při prefixaci knihovny (Strauss) se změní zde a jinde se neupravuje nic.
@@ -45,8 +48,14 @@ final class Requirements
             return self::PROBLEM_PHP;
         }
 
-        // Neznámá verze WordPressu se bere jako nepodporovaná (fail closed).
-        if (version_compare(self::wordPressVersion(), self::MIN_WP, '<')) {
+        // Podporovaná je pouze řada 7.x. Neznámá verze i jiná hlavní verze
+        // se berou jako nepodporované (fail closed).
+        $wpVersion = self::wordPressVersion();
+
+        if (
+            version_compare($wpVersion, self::MIN_WP, '<')
+            || explode('.', $wpVersion, 2)[0] !== self::SUPPORTED_WP_MAJOR
+        ) {
             return self::PROBLEM_WP;
         }
 
@@ -114,9 +123,10 @@ final class Requirements
 
             case self::PROBLEM_WP:
                 return sprintf(
-                    /* translators: 1: required WordPress version, 2: WordPress version running on this site */
-                    __('The plugin requires WordPress %1$s or newer. This site runs WordPress %2$s.', 'wp-texy'),
+                    /* translators: 1: minimum WordPress version, 2: supported WordPress major version, 3: WordPress version running on this site */
+                    __('The plugin supports WordPress %1$s and newer within the %2$s.x series. This site runs WordPress %3$s.', 'wp-texy'),
                     self::MIN_WP,
+                    self::SUPPORTED_WP_MAJOR,
                     self::wordPressVersion()
                 );
 

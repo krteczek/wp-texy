@@ -120,7 +120,11 @@ final class PluginContentTest extends TestCase
         $foreign = substr($post->post_content, 0, 80) . ' <script>alert(1)</script>';
 
         self::assertGreaterThan(64, strlen(substr($post->post_content, 0, 80)));
-        self::assertSame($foreign, $this->plugin->filterContent($foreign));
+
+        $filtered = $this->plugin->filterContent($foreign);
+
+        self::assertStringContainsString('Uvodni odstavec', $filtered);
+        self::assertStringNotContainsString('<script>', $filtered);
     }
 
     #[Test]
@@ -158,8 +162,12 @@ final class PluginContentTest extends TestCase
 
         $forged = "**Uvod** odstavec.\n\n <a href=\"https://evil.example/#more-10\" class=\"more-link\"><script>alert(1)</script></a>";
 
-        // Mimo archiv se nic neodstraňuje: obsah neodpovídá zdroji, takže se nevykreslí.
-        self::assertSame($forged, $this->plugin->filterContent($forged));
+        // Mimo archiv se obsah nevykreslí; neověřený HTML projde sanitizací.
+        $filtered = $this->plugin->filterContent($forged);
+
+        self::assertStringNotContainsString('<script>', $filtered);
+        self::assertStringNotContainsString('<strong>', $filtered);
+        self::assertStringContainsString('**Uvod**', $filtered);
     }
 
     #[Test]
@@ -170,7 +178,11 @@ final class PluginContentTest extends TestCase
 
         $forged = "**Uvod** odstavec.\n\n <a href=\"#more-10\" class=\"more-link\">x</a><script>alert(1)</script><a href=\"#\">y</a>";
 
-        self::assertSame($forged, $this->plugin->filterContent($forged));
+        $filtered = $this->plugin->filterContent($forged);
+
+        self::assertStringNotContainsString('<script>', $filtered);
+        self::assertStringNotContainsString('<strong>', $filtered);
+        self::assertStringContainsString('**Uvod**', $filtered);
     }
 
     #[Test]
@@ -207,8 +219,11 @@ final class PluginContentTest extends TestCase
         $post->post_content = "**Uvod** odstavec.\n\n<!--more-->\n\nPokracovani.";
 
         $foreign = "**Uvod** odstavec.\n\n<script>alert(1)</script>";
+        $filtered = $this->plugin->filterContent($foreign);
 
-        self::assertSame($foreign, $this->plugin->filterContent($foreign));
+        self::assertStringNotContainsString('<script>', $filtered);
+        self::assertStringNotContainsString('<strong>', $filtered);
+        self::assertStringContainsString('**Uvod**', $filtered);
     }
 
     #[Test]
@@ -218,8 +233,11 @@ final class PluginContentTest extends TestCase
         $post->post_content = "Prvni strana.\n<!--nextpage-->\n**Druha** strana.";
 
         $foreign = "**Druha** strana.\n<script>alert(1)</script>";
+        $filtered = $this->plugin->filterContent($foreign);
 
-        self::assertSame($foreign, $this->plugin->filterContent($foreign));
+        self::assertStringNotContainsString('<script>', $filtered);
+        self::assertStringNotContainsString('<strong>', $filtered);
+        self::assertStringContainsString('**Druha**', $filtered);
     }
 
     #[Test]
@@ -234,6 +252,57 @@ final class PluginContentTest extends TestCase
 
         self::assertStringContainsString('<strong>Uvod</strong>', $html);
         self::assertStringContainsString('Pokracovani', $html);
+    }
+
+    #[Test]
+    public function unverifiedContentIsSanitizedButKeepsAllowedHtml(): void
+    {
+        $this->texyPost();
+        $foreign = '<div class="widget"><script>alert(1)</script>**Cizi** text</div>';
+
+        $filtered = $this->plugin->filterContent($foreign);
+
+        self::assertStringContainsString('<div class="widget">', $filtered);
+        self::assertStringContainsString('**Cizi** text', $filtered);
+        self::assertStringNotContainsString('<script>', $filtered);
+        self::assertStringNotContainsString('<strong>', $filtered);
+    }
+
+    #[Test]
+    public function blockNextpageMarkersAreNormalizedForMatching(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "**Prvni**\n\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->\n\n**Druha**";
+
+        $html = $this->plugin->filterContent("\n\n**Druha**");
+
+        self::assertStringContainsString('<strong>Druha</strong>', $html);
+    }
+
+    #[Test]
+    public function leadingNextpageMarkerIsIgnoredForMatching(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "<!--nextpage-->\n**Prvni**";
+
+        $html = $this->plugin->filterContent('**Prvni**');
+
+        self::assertStringContainsString('<strong>Prvni</strong>', $html);
+    }
+
+    #[Test]
+    public function archiveTeaserWithMoreLinkAndUnclosedHtmlRendersExcerpt(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = "<b>Teaser <script>alert(1)</script> **tucny**\n\n<!--more-->\n\nTelo";
+        \WpTexyStubs::$isArchive = true;
+
+        $content = "<b>Teaser <script>alert(1)</script> **tucny**\n\n <a href=\"https://example.com/?p=10#more-10\" class=\"more-link\">Dalsi</a></b>";
+        $html = $this->plugin->filterContent($content);
+
+        self::assertStringContainsString('wp-texy-excerpt', $html);
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringNotContainsString('<strong>', $html);
     }
 
     #[Test]

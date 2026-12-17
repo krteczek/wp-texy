@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Supported WordPress series is explicitly 7.x: the minimum is 7.0, the plugin is tested up to 7.2, beta and RC builds of the 7.x series are accepted, and other major versions are rejected at startup.
 - `wp_texy_config()` returns the effective post types including the `wp_texy_post_types` filter.
 - Cache fingerprint includes `wp_texy_syntaxes_fingerprint` so custom syntax changes invalidate cached HTML.
 - Integration CI fails hard when WordPress or the active plugin is unavailable; local runs still skip.
@@ -38,10 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restoring typography filters now keeps `wptexturize` before `wpautop`.
 - Typography filter restoration now re-adds only filters WP Texy! actually removed.
 - Manually applied typography on other content now uses only the `wptexturize`/`wpautop` callbacks that WP Texy! actually removed, in the original order.
+- Content provenance checks now mirror WordPress pagination filters, block `nextpage` markers, force-balanced archive teasers, custom more links and the excerpt pipeline, so legitimate Texy content keeps rendering.
 
 ### Security
 
 - Policy resolution for a post derives the author from the post only; a forged `author_id` is ignored.
+- Content that cannot be derived from the stored Texy source is now passed through `wp_kses_post()` instead of being emitted as raw stored HTML, closing the stored XSS path left by the intentional save-time KSES bypass.
+- Production ZIP build and package verification reject `debug.php` and `*.log` artifacts.
 
 ## [0.1.0] - 2026-12-12
 
