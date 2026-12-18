@@ -152,9 +152,11 @@ WP Texy! proto pro požadavek, který ukládá Texy zdroj:
 - ověří `post_ID` a `current_user_can('edit_post', $postID)`;
 - ověří, že jde o nakonfigurovaný Texy post typ;
 - ověří nonce vázaný na konkrétní příspěvek (`wp_texy_save_{ID}`);
-- teprve potom odstraní `wp_filter_post_kses` z `content_save_pre` a `excerpt_save_pre`.
+- teprve potom odstraní `wp_filter_post_kses` z `content_save_pre`.
 
-KSES se nikdy nevypíná globálně ani pro jiné post typy. Obsah se ukládá beze změny; kontrola se přesouvá do renderu.
+Excerpt se pod KSES vypínat nesmí: čte se přes `get_the_excerpt()` i pro WordPress embed, REST a témata. Explicitní excerpt Texy příspěvku se proto při čtení sanitizuje standardním post KSES; běžný `the_excerpt` ho potom vykreslí bezpečnou textovou formou.
+
+KSES se nikdy nevypíná globálně ani pro jiné post typy. `post_content` se ukládá beze změny; kontrola se přesouvá do renderu. Excerpt zůstává pod KSES.
 
 Proto render rozlišuje ověřený obsah příspěvku od cizího řetězce. Obsah, který nelze přesně odvodit z uloženého zdroje, se do Texy nepředá a projde standardním post KSES (`wp_kses_post()`); nikdy se nevypíše jako surové HTML.
 
@@ -180,6 +182,8 @@ Implementované oblasti:
 | komentáře | `comment_text` | guest (volitelné) |
 | popisy kategorií a štítků | `term_description` | guest (volitelné) |
 | RSS/Atom obsah | `the_content` ve feedu | autor příspěvku |
+
+`get_the_excerpt` je u Texy příspěvku chráněn sanitizací explicitního excerptu; pokrývá tak WordPress embed, REST a přímé čtení šablonou. Sanitizace je záměrně před `wp_trim_excerpt`, aby měl WordPress při čtení i dalším filtrování už jen bezpečný řetězec.
 
 Komentáře a popisy termínů jsou ve výchozím stavu vypnuté (`comments`, `terms` v nastavení), protože jde o veřejný obsah bez autora.
 

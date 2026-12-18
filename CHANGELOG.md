@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Policy resolution for a post derives the author from the post only; a forged `author_id` is ignored.
 - Content that cannot be derived from the stored Texy source is now passed through `wp_kses_post()` instead of being emitted as raw stored HTML, closing the stored XSS path left by the intentional save-time KSES bypass.
+- WP Texy! no longer disables KSES for `excerpt_save_pre`, and `get_the_excerpt()` sanitizes explicit Texy excerpts before they reach WordPress embed, REST or templates, closing the stored XSS through the core embed output.
 - Production ZIP build and package verification reject `debug.php` and `*.log` artifacts.
 
 ## [0.1.0] - 2026-12-12

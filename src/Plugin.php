@@ -105,6 +105,9 @@ final class Plugin
         add_filter('the_content', [$this, 'texturizeOtherContent'], 9);
         add_filter('the_excerpt', [$this, 'filterExcerpt'], 9);
         add_filter('the_excerpt_rss', [$this, 'filterExcerptRss'], 9);
+        // Explicitní excerpt Texy příspěvku se nesmí dostat do embedu či
+        // šablony jako surové HTML. Před wp_trim_excerpt ho proto sanitizujeme.
+        add_filter('get_the_excerpt', [$this, 'filterExcerptForRead'], 9, 2);
         // Priorita 8: před make_clickable (9), které by jinak přepsalo zdroj komentáře.
         add_filter('comment_text', [$this, 'filterComment'], 8, 2);
         add_filter('term_description', [$this, 'filterTermDescription'], 9, 3);
@@ -651,6 +654,34 @@ final class Plugin
     }
 
     /**
+     * Explicitní excerpt Texy příspěvku je Texy zdroj, ale čte se přes
+     * `get_the_excerpt()` i pro WordPress embed, REST a témata. Do těchto
+     * cest nesmí uniknout surové HTML; před `wp_trim_excerpt` ho proto
+     * sanitizujeme standardním post KSES. Běžný `the_excerpt` jej potom
+     * bezpečně převede na text.
+     *
+     * @param mixed $post
+     */
+    public function filterExcerptForRead(string $excerpt, mixed $post = null): string
+    {
+        $post = get_post($post);
+
+        if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
+            return $excerpt;
+        }
+
+        if (post_password_required($post)) {
+            return $excerpt;
+        }
+
+        if (trim($excerpt) === '') {
+            return $excerpt;
+        }
+
+        return $this->sanitizeUnverifiedContent($excerpt);
+    }
+
+    /**
      * RSS výňatek se chová stejně jako `the_excerpt`.
      */
     public function filterExcerptRss(string $excerpt): string
@@ -946,8 +977,10 @@ final class Plugin
     }
 
     /**
-     * KSES by ořezal HTML uvnitř Texy zdroje (ukázky kódu).
-     * Obchází se jen pro požadavek s platným nonce, který ukládá Texy zdroj.
+     * KSES by ořezal HTML uvnitř Texy zdroje v post_content (ukázky kódu).
+     * Obchází se jen pro content_save_pre v požadavku s platným nonce, který
+     * ukládá Texy zdroj. Excerpt zůstává pod KSES; čte se přes get_the_excerpt
+     * (embed, REST, šablony), a proto se nesmí ukládat jako surové HTML.
      */
     public function maybeDisableKses(): void
     {
@@ -956,7 +989,6 @@ final class Plugin
         }
 
         remove_filter('content_save_pre', 'wp_filter_post_kses');
-        remove_filter('excerpt_save_pre', 'wp_filter_post_kses');
     }
 
     public function addMetaBox(): void

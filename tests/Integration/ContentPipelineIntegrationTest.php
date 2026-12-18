@@ -6,6 +6,7 @@ namespace WpTexy\Tests\Integration;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WpTexy\Plugin;
 
 /**
  * Skutečný WordPress pipeline: <!--more-->, <!--nextpage-->, <!--noteaser-->, shortcody.
@@ -48,7 +49,10 @@ final class ContentPipelineIntegrationTest extends TestCase
         }
     }
 
-    private function createPost(string $content): \WP_Post
+    /**
+     * @param array<string, mixed> $args
+     */
+    private function createPost(string $content, array $args = []): \WP_Post
     {
         $postId = wp_insert_post([
             'post_title' => 'WP Texy pipeline',
@@ -56,6 +60,7 @@ final class ContentPipelineIntegrationTest extends TestCase
             'post_status' => 'publish',
             'post_type' => 'post',
             'post_author' => 1,
+            ...$args,
         ], true);
 
         if (is_wp_error($postId)) {
@@ -396,5 +401,85 @@ final class ContentPipelineIntegrationTest extends TestCase
 
         self::assertStringContainsString('<div>', $html);
         self::assertStringContainsString('<strong>Tucne</strong>', $html);
+    }
+
+    #[Test]
+    public function untrustedTexySaveKeepsExcerptUnderKses(): void
+    {
+        $authorId = $this->createUntrustedAuthor();
+        $post = $this->createPost('Text', ['post_author' => $authorId]);
+        $oldUser = get_current_user_id();
+        $oldPost = $_POST;
+
+        self::assertFalse(user_can($authorId, 'unfiltered_html'));
+        self::assertSame($authorId, (int) $post->post_author);
+        self::assertTrue(user_can($authorId, 'edit_post', $post->ID));
+
+        wp_set_current_user($authorId);
+        kses_init();
+        $_POST = [
+            '_wp_texy' => '1',
+            'post_ID' => (string) $post->ID,
+            'wp_texy_nonce' => wp_create_nonce('wp_texy_save_' . $post->ID),
+        ];
+
+        try {
+            Plugin::instance()->maybeDisableKses();
+
+            self::assertFalse(has_filter('content_save_pre', 'wp_filter_post_kses'));
+            self::assertNotFalse(has_filter('excerpt_save_pre', 'wp_filter_post_kses'));
+
+            $result = wp_update_post([
+                'ID' => $post->ID,
+                'post_content' => wp_slash('<script>window.__audit_content=1</script>'),
+                'post_excerpt' => wp_slash('<script>window.__audit_excerpt=1</script>'),
+            ], true);
+
+            self::assertNotInstanceOf(\WP_Error::class, $result);
+
+            $updated = get_post($post->ID);
+            self::assertInstanceOf(\WP_Post::class, $updated);
+            self::assertStringContainsString('<script>', $updated->post_content);
+            self::assertStringNotContainsString('<script>', $updated->post_excerpt);
+        } finally {
+            $_POST = $oldPost;
+            wp_set_current_user($oldUser);
+            kses_init();
+        }
+    }
+
+    #[Test]
+    public function explicitExcerptIsSanitizedForReadAndEmbed(): void
+    {
+        $authorId = $this->createUntrustedAuthor();
+        $hadExcerptKses = has_filter('excerpt_save_pre', 'wp_filter_post_kses') !== false;
+
+        if ($hadExcerptKses) {
+            remove_filter('excerpt_save_pre', 'wp_filter_post_kses');
+        }
+
+        try {
+            $post = $this->createPost('Text', [
+                'post_author' => $authorId,
+                'post_excerpt' => '<script>window.__audit_embed=1</script>',
+            ]);
+        } finally {
+            if ($hadExcerptKses) {
+                add_filter('excerpt_save_pre', 'wp_filter_post_kses');
+            }
+        }
+
+        self::assertStringContainsString('<script>', $post->post_excerpt);
+
+        $read = $this->inQuery($post, true, static fn (): string => get_the_excerpt());
+        $embed = $this->inQuery($post, true, static function (): string {
+            ob_start();
+            the_excerpt_embed();
+
+            return (string) ob_get_clean();
+        });
+
+        self::assertStringNotContainsString('<script>', $read);
+        self::assertStringNotContainsString('<script>', $embed);
     }
 }

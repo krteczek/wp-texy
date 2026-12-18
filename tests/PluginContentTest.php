@@ -66,6 +66,26 @@ final class PluginContentTest extends TestCase
     }
 
     #[Test]
+    public function explicitExcerptForReadIsSanitized(): void
+    {
+        $post = $this->texyPost();
+        $post->post_excerpt = '<script>alert(1)</script>';
+
+        $excerpt = $this->plugin->filterExcerptForRead($post->post_excerpt, $post);
+
+        self::assertStringNotContainsString('<script>', $excerpt);
+    }
+
+    #[Test]
+    public function automaticExcerptForReadIsLeftToWordPress(): void
+    {
+        $post = $this->texyPost();
+        $post->post_excerpt = '';
+
+        self::assertSame('', $this->plugin->filterExcerptForRead('', $post));
+    }
+
+    #[Test]
     public function passwordProtectedContentIsNotRendered(): void
     {
         $post = $this->texyPost();

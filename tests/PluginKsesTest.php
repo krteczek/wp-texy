@@ -10,7 +10,8 @@ use WpTexy\Plugin;
 use WpTexy\PostMeta;
 
 /**
- * KSES se smí vypnout jen pro Texy příspěvek, který se opravdu ukládá.
+ * KSES se smí vypnout jen pro obsah Texy příspěvku, který se opravdu ukládá.
+ * Excerpt zůstává pod KSES kvůli bezpečnému čtení v embedu a API.
  */
 final class PluginKsesTest extends TestCase
 {
@@ -61,7 +62,7 @@ final class PluginKsesTest extends TestCase
     }
 
     #[Test]
-    public function ksesIsDisabledForTexyPostType(): void
+    public function ksesIsDisabledOnlyForContentNotExcerpt(): void
     {
         $this->post('post');
         $_POST = [
@@ -74,7 +75,7 @@ final class PluginKsesTest extends TestCase
         $this->plugin->maybeDisableKses();
 
         self::assertContains('content_save_pre', \WpTexyStubs::$removedFilters);
-        self::assertContains('excerpt_save_pre', \WpTexyStubs::$removedFilters);
+        self::assertNotContains('excerpt_save_pre', \WpTexyStubs::$removedFilters);
     }
 
     #[Test]
