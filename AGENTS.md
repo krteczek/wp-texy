@@ -183,6 +183,8 @@ Aktuální CI zahrnuje:
 - ověření chování při chybě sestavení a přejmenování,
 - kontrolu instalovatelnosti výsledného balíčku.
 
+Jednotkové testy a PHPStan běží na PHP 8.4, 8.5 a 8.6, integrační testy pinovaně proti WordPressu 7.0 (minimum) a 7.2 (tested up to) — nikdy proti nepinované nejnovější verzi. Release workflow publikuje až po úspěšném doběhnutí celého CI (reusable workflow, `needs`).
+
 WordPress testování
 
 Integrační testy musí odpovídat aktuální podporované platformě WordPress 7.x.

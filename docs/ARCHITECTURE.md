@@ -1,7 +1,7 @@
 # WP Texy! – Architektura
 
 - **Stav dokumentu:** platná architektonická specifikace
-- **Verze pluginu:** 0.1.0
+- **Verze pluginu:** 0.1.0 (zatím nevydaná — bez tagu a GitHub Release; číslo příštího vydání je otevřené rozhodnutí)
 - **Veřejné API:** 1
 - **Minimální PHP:** 8.4
 - **Minimální WordPress:** 7.0
@@ -352,15 +352,15 @@ Výsledkem je `build/wp-texy.zip` s `texy.php`, `uninstall.php`, `src/`, `langua
 
 Build nejdřív ověří povinné soubory, runtime Texy a nepřítomnost vývojových závislostí, poté sestaví archiv deterministicky (pevné timestampy, seřazené položky) do dočasného adresáře. Předchozí ZIP se atomicky nahradí až po úspěšném ověření; při chybě zůstane zachovaný. `tools/check-package.php` kontroluje strukturu hotového archivu. Build i kontrola balíčku odmítnou `debug.php` a soubory `*.log`; do produkční distribuce nepatří.
 
-Workflow `.github/workflows/release.yml` se spouští na tag `v*`, ověří shodu tagu s hlavičkou, konstantou `WP_TEXY_VERSION` i `Stable tag`, sestaví ZIP, zkontroluje jeho strukturu a determinismus, nainstaluje balíček do čistého WordPressu a přiloží ZIP k GitHub Release.
+Workflow `.github/workflows/release.yml` se spouští na tag `v*`. Publikace závisí (`needs`) na jobu `checks`, který přes reusable workflow spustí celé CI (jednotkové testy a PHPStan na PHP 8.4/8.5/8.6, integrační testy proti pinovanému WordPressu 7.0 a 7.2, balíčkové kontroly) — červené CI vydání zastaví. Teprve potom ověří shodu tagu s hlavičkou, konstantou `WP_TEXY_VERSION` i `Stable tag`, sestaví ZIP, zkontroluje jeho strukturu a determinismus, nainstaluje balíček do čistého WordPressu a přiloží ZIP k GitHub Release.
 
 ## 13. Testování a kvalita
 
-Projekt používá PHP 8.4 a Texy 4.x.
+Projekt používá PHP 8.4+ a Texy 4.x. Konkrétní počty testů dokumentace neuvádí, aby nezastarávaly; aktuální čísla vypíše PHPUnit.
 
 - PHPStan level 8 + strict a deprecation rules;
-- PHPUnit unit: 196 testů / 368 tvrzení (`phpunit.xml`);
-- PHPUnit integrační: 30 testů / 117 tvrzení proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`);
+- PHPUnit unit (`phpunit.xml`) v CI na PHP 8.4, 8.5 a 8.6;
+- PHPUnit integrační proti reálnému WordPressu (`phpunit-integration.xml`, `WP_LOAD_PATH`) v CI pinovaně na WordPress 7.0 (minimum) a 7.2 (tested up to);
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;
 - package CI job sestaví ZIP, ověří strukturu, determinismus, čistou instalaci a vykreslení Texy;
@@ -383,7 +383,7 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - M3: snapshot politiky, cache s otiskem, nastavení, WP-CLI, REST detail.
 - M4: výňatky, RSS výňatek, komentáře, popisy termínů, typografie ve feedech.
 - M5: `wp_texy_config()`, `post_id` se snapshottem, filtr `wp_texy_policy` (jen zúžení), filtr `wp_texy_grants`, registr `wp_texy_syntaxes`.
-- M6: integrační testy proti reálnému WordPressu, GitHub Actions CI (unit i integrační job) a release 0.1.0.
+- M6: integrační testy proti reálnému WordPressu, GitHub Actions CI (unit i integrační job) a release workflow; samotné vydání 0.1.0 zatím neproběhlo (bez tagu).
 
 ### Zbývá
 
@@ -392,7 +392,7 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 
 ## 15. Klíčová rozhodnutí a limity
 
-- **Snapshot politiky** je vědomá volba: změna práv autora se projeví až při uložení, aby obsah nezačal tiše vykreslovat s vyššími právy.
+- **Snapshot politiky** je vědomá volba: snapshot práva jen zužuje. Odebrání práv autora se projeví při dalším renderu (průnik snapshotu s aktuální politikou), povýšení autora naopak dříve escapovaný obsah neoživí, dokud autor obsah sám nezmění a neuloží; při změně obsahu snapshot zužuje i ukládající uživatel.
 - **Výchozí `post_types = ['post']`** vypíná Gutenberg všem příspěvkům, i netexy. Je to výchozí chování, ne náhoda.
 - **Odebrání post typu z nastavení** nemaže existující `_wp_texy`; takový obsah se dál renderuje jako Texy, ale editor se zapne. Řešení je otevřené.
 - **Cache v post meta** je jednoduchá a bezpečná, ale u velkých webů nafukuje DB; objektová cache nebo vlastní tabulka je možné budoucí optimum.

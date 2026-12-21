@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CI runs unit tests and PHPStan on PHP 8.4, 8.5 and 8.6 and integration tests against pinned WordPress 7.0 and 7.2; the release workflow now depends on the full CI checks (unit tests, PHPStan, integration tests, package verification) before publishing.
+- The `author` profile no longer includes the `HtmlComment` syntax, so raw HTML comments cannot smuggle markup past the profile.
+- Render cache format bumped to 4 (several fingerprint slots in one post meta record; format 3 was the single-record fingerprint + HTML layout).
 - Supported WordPress series is explicitly 7.x: the minimum is 7.0, the plugin is tested up to 7.2, beta and RC builds of the 7.x series are accepted, and other major versions are rejected at startup.
 - `wp_texy_config()` returns the effective post types including the `wp_texy_post_types` filter.
 - Cache fingerprint includes `wp_texy_syntaxes_fingerprint` so custom syntax changes invalidate cached HTML.
@@ -74,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Version bumped to 0.1.0.
+- Minimum supported versions are WordPress 7.0 and PHP 8.4; the plugin checks both at startup.
 - Feeds now remove `wpautop`/`wptexturize` for the whole feed request; non-Texy feed content gets the same typography manually.
 - `docs/ARCHITECTURE.md` is now the single architecture document; `docs/ARCHITECTURE-AUDIT.md` was merged into it and removed.
 - `CHANGELOG.md` follows Keep a Changelog 1.1.0 and uses an `Unreleased` section for upcoming work.

@@ -80,6 +80,16 @@ Without an author the strictest `guest` profile is used. Add `post_id` to use th
 
 == Changelog ==
 
+= Unreleased =
+* Security: the policy snapshot is narrowed by the user saving changed content as well as by the post author, so an editor without `unfiltered_html` cannot store a script in a trusted post and have it rendered with the author's rights; a narrower snapshot is preserved across cache rebuilds and saves that do not change the content.
+* Security: when the plugin cannot boot (unsupported WordPress/PHP version or missing `vendor/`), an emergency sanitizer passes stored Texy content and excerpts through `wp_kses_post()` instead of printing the raw source. Deactivation remains a documented security risk.
+* Security: the KSES-to-Texy translator no longer copies `'tag' => true` verbatim (in WordPress it means "no attributes", in Texy "all attributes"), and untrusted authors can no longer write arbitrary `class`, `id`, `style` or `on*` attributes in raw HTML.
+* Security: content that cannot be derived from the stored Texy source is passed through `wp_kses_post()`, KSES is no longer disabled for `excerpt_save_pre`, and explicit Texy excerpts are sanitized in `get_the_excerpt()`.
+* Fixed: exceptions outside the Texy render itself no longer turn output into a 500 or raw HTML; output fails closed to the escaped source and `wp_texy_policy()`/`wp_texy_config()` return safe strict defaults on error.
+* Fixed: the render cache holds several fingerprint slots per post instead of one, error fallbacks are never cached as successful HTML, and cache rebuild counts only posts that actually end up with valid cached HTML.
+* Changed: the `author` profile no longer includes the `HtmlComment` syntax; render cache format bumped to 4.
+* Changed: CI runs on PHP 8.4/8.5/8.6 with integration tests against pinned WordPress 7.0 and 7.2, and the release workflow depends on the full CI checks before publishing.
+
 = 0.1.0 =
 * Added: Texy rendering for comments and category/tag descriptions (opt-in settings).
 * Added: `the_excerpt_rss` rendering and feed typography.
