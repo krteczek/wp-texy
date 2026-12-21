@@ -248,6 +248,72 @@ if (!function_exists('wp_texy_policy')) {
     }
 }
 
+if (!function_exists('_wp_texy_saver_policy')) {
+    /**
+     * Policy of the user who is saving (or previewing) the post content.
+     *
+     * The `wp_texy_policy` filter may only narrow it, just like the
+     * author's policy; in the context it also gets `saver_id` so it knows
+     * whose policy it is narrowing. This is the single path used both
+     * when the snapshot is stored on save and when a preview asks for
+     * the effective policy, so a filter narrowing by `saver_id` applies
+     * in both places.
+     */
+    function _wp_texy_saver_policy(\WP_Post $post, int $saverId): Policy
+    {
+        return _wp_texy_apply_policy_filter(Profiles::forUser($saverId), [
+            'author_id' => (int) $post->post_author,
+            'post_id' => $post->ID,
+            'saver_id' => $saverId,
+        ]);
+    }
+}
+
+if (!function_exists('wp_texy_effective_policy')) {
+    /**
+     * Effective policy for editing or previewing a post: the intersection
+     * of the post policy (author and stored snapshot, as in
+     * `wp_texy_policy(['post_id' => …])`) and the saver's policy built
+     * the same way as when the snapshot is stored on save.
+     *
+     * Consumers must use this instead of intersecting two
+     * `wp_texy_policy()` calls themselves: the saver's policy built from
+     * `author_id` would not carry `saver_id`/`post_id` in the filter
+     * context, so a `wp_texy_policy` filter narrowing by `saver_id`
+     * would apply on save but not in the preview.
+     *
+     * A saver id of 0 means no user (programmatic save) and yields the
+     * guest profile, like on save. An invalid post or saver id, a
+     * missing post, or any error fails closed to the strictest policy
+     * (guest without syntax or HTML), consistent with `wp_texy_policy()`.
+     */
+    function wp_texy_effective_policy(int $post_id, int $saver_id): Policy
+    {
+        try {
+            if ($post_id <= 0 || $saver_id < 0) {
+                return _wp_texy_fail_closed_policy();
+            }
+
+            $post = function_exists('get_post') ? get_post($post_id) : null;
+
+            if (!$post instanceof \WP_Post) {
+                return _wp_texy_fail_closed_policy();
+            }
+
+            $postPolicy = wp_texy_policy([
+                'post_id' => $post_id,
+                'author_id' => (int) $post->post_author,
+            ]);
+
+            return $postPolicy->intersect(_wp_texy_saver_policy($post, $saver_id));
+        } catch (Throwable $error) {
+            _wp_texy_log_error($error);
+
+            return _wp_texy_fail_closed_policy();
+        }
+    }
+}
+
 if (!function_exists('wp_texy_render')) {
     /**
      * Renders Texy source to HTML according to the author's policy.

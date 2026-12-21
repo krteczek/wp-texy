@@ -1358,19 +1358,13 @@ final class Plugin
     }
 
     /**
-     * Policy of the user who is currently saving the content.
-     *
-     * The `wp_texy_policy` filter may only narrow it, just like the author's
-     * policy; in the context it also gets `saver_id` so it knows whose policy
-     * it is narrowing.
+     * Policy of the user who is currently saving the content; see
+     * `_wp_texy_saver_policy()`, the single path shared with the public
+     * `wp_texy_effective_policy()`.
      */
     private function saverPolicy(\WP_Post $post, int $saverId): Policy
     {
-        return _wp_texy_apply_policy_filter(Profiles::forUser($saverId), [
-            'author_id' => (int) $post->post_author,
-            'post_id' => $post->ID,
-            'saver_id' => $saverId,
-        ]);
+        return _wp_texy_saver_policy($post, $saverId);
     }
 
     /**

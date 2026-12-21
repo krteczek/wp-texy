@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `wp_texy_effective_policy(int $post_id, int $saver_id)` public API: the intersection of the post policy (author and stored snapshot) and the saver's policy, built through the same path as the snapshot stored on save, so a `wp_texy_policy` filter narrowing by `saver_id` applies in an editor preview exactly as on save. Invalid IDs, a missing post and filter errors fail closed to the strictest policy. Additive within API version 1; consumers detect it with `function_exists()`.
 - Integration CI job: installs WordPress, activates the plugin and runs `phpunit-integration.xml`.
 - Reproducible installable ZIP build (`tools/build-zip.php`) and a tag-triggered GitHub Release workflow with a clean-WordPress installation check.
 - Deterministic ZIP packaging with preflight validation, atomic replacement and a package-structure check (`tools/check-package.php`).

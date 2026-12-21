@@ -223,9 +223,12 @@ Veřejné API je určeno pro další pluginy a integrace.
 
 ```php
 wp_texy_policy( array $context = [] ): WpTexy\Policy
+wp_texy_effective_policy( int $post_id, int $saver_id ): WpTexy\Policy
 wp_texy_render( string $source, array $context = [] ): string
 wp_texy_config( array $context = [] ): array
 ```
+
+`wp_texy_effective_policy()` vrací průnik politiky příspěvku (autor + uložený snapshot) a politiky ukládajícího sestavené stejnou cestou jako snapshot při uložení (`_wp_texy_saver_policy()`, filtr dostane `author_id`/`post_id`/`saver_id` a smí jen zužovat). Je to jediný správný způsob, jak pro editor/náhled získat efektivní politiku: průnik dvou volání `wp_texy_policy()` by filtru zužujícímu podle `saver_id` kontext nedal, takže by se zúžení uplatnilo při uložení, ale ne v náhledu. `saver_id` 0 znamená programové uložení bez uživatele (guest profil ukládajícího, stejně jako při uložení); neplatné ID, neexistující příspěvek i chyba filtru fail closed na nejpřísnější politiku. Funkce je aditivní v rámci API verze 1 (existující kontrakt se nemění, `api_version` se nezvyšuje; konzument ji detekuje přes `function_exists()`).
 
 Příklad:
 

@@ -205,6 +205,109 @@ final class ApiTest extends TestCase
     }
 
     #[Test]
+    public function effectivePolicyAppliesSaverIdFilter(): void
+    {
+        // Trusted autor i trusted ukládající: bez filtru by prošla tabulka.
+        $this->post(10, 2);
+
+        // Filtr zužuje jen podle saver_id; při skládání průniku ze dvou
+        // wp_texy_policy() volání by saver_id v kontextu chybělo a zúžení
+        // by se v náhledu neuplatnilo, ačkoli při uložení ano.
+        add_filter('wp_texy_policy', static function (Policy $policy, array $context): Policy {
+            if (($context['saver_id'] ?? null) !== 2) {
+                return $policy;
+            }
+
+            return new Policy(
+                $policy->id,
+                ['phrase/strong' => true],
+                allowedTags: false,
+                linkSchemes: $policy->linkSchemes,
+                imageSchemes: $policy->imageSchemes,
+                version: $policy->version,
+                linkNoFollow: $policy->linkNoFollow,
+            );
+        }, 10, 2);
+
+        $policy = \wp_texy_effective_policy(10, 2);
+
+        self::assertTrue($policy->syntaxEnabled('phrase/strong'));
+        self::assertFalse($policy->syntaxEnabled('table'));
+    }
+
+    #[Test]
+    public function effectivePolicyIntersectsSnapshotAndSaver(): void
+    {
+        // Trusted příspěvek se snapshotem zúženým na guest; author
+        // ukládající ho nesmí rozšířit zpět.
+        $this->post(10, 2);
+        PolicyStore::store(10, new Policy('guest', ['phrase/strong' => true], false));
+
+        $policy = \wp_texy_effective_policy(10, 1);
+
+        self::assertSame('guest', $policy->id);
+        self::assertTrue($policy->syntaxEnabled('phrase/strong'));
+        self::assertFalse($policy->syntaxEnabled('table'));
+    }
+
+    #[Test]
+    public function effectivePolicyNarrowsTrustedPostBySaver(): void
+    {
+        $this->post(10, 2);
+
+        $policy = \wp_texy_effective_policy(10, 1);
+
+        self::assertSame(Profiles::AUTHOR, $policy->id);
+    }
+
+    #[Test]
+    public function effectivePolicyFailsClosedWhenFilterThrows(): void
+    {
+        $this->post(10, 2);
+
+        add_filter('wp_texy_policy', static function (Policy $policy, array $context): Policy {
+            if (isset($context['saver_id'])) {
+                throw new \RuntimeException('boom');
+            }
+
+            return $policy;
+        }, 10, 2);
+
+        $policy = \wp_texy_effective_policy(10, 2);
+
+        self::assertSame(Profiles::GUEST, $policy->id);
+        self::assertSame([], $policy->allowedSyntax);
+        self::assertFalse($policy->allowedTags);
+    }
+
+    #[Test]
+    public function effectivePolicyFailsClosedForInvalidIds(): void
+    {
+        $this->post(10, 2);
+
+        foreach ([[0, 2], [-1, 2], [10, -1], [999, 2]] as [$postId, $saverId]) {
+            $policy = \wp_texy_effective_policy($postId, $saverId);
+
+            self::assertSame(Profiles::GUEST, $policy->id);
+            self::assertSame([], $policy->allowedSyntax);
+            self::assertFalse($policy->allowedTags);
+        }
+    }
+
+    #[Test]
+    public function effectivePolicyTreatsSaverZeroAsGuest(): void
+    {
+        // Programové uložení bez uživatele: stejně jako při uložení platí
+        // guest profil ukládajícího.
+        $this->post(10, 2);
+
+        $policy = \wp_texy_effective_policy(10, 0);
+
+        self::assertSame(Profiles::GUEST, $policy->id);
+        self::assertTrue($policy->syntaxEnabled('phrase/strong'));
+    }
+
+    #[Test]
     public function grantsFilterCanExtendProfileSyntax(): void
     {
         add_filter('wp_texy_grants', static function (array $grants): array {

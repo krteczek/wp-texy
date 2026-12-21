@@ -22,7 +22,7 @@ The plugin provides:
 * a fingerprint-based render cache with explicit invalidation,
 * Texy rendering for category/tag descriptions and RSS excerpts, with opt-in Texy rendering for comments (including escaped code blocks for visitors),
 * an admin settings page and WP-CLI commands for cache maintenance,
-* a small public API: `wp_texy_policy()`, `wp_texy_render()` and `wp_texy_config()`.
+* a small public API: `wp_texy_policy()`, `wp_texy_effective_policy()`, `wp_texy_render()` and `wp_texy_config()`.
 
 WP Texy! works without any editor plugin. Editor integrations are separate projects that consume its public API; WP Texy! does not know or depend on a specific editor.
 
@@ -113,9 +113,12 @@ Yes:
 
 Without an author the strictest `guest` profile is used. Add `post_id` to use the stored policy snapshot for a post. The optional `render_config` context key accepts a `WpTexy\RenderConfig` instance; `wp_texy_config()` returns a generic editor configuration.
 
+For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it returns the intersection of the post policy (author and stored snapshot) and the policy of the user saving or previewing, built the same way as when the snapshot is stored on save. Do not intersect two `wp_texy_policy()` calls yourself — a `wp_texy_policy` filter narrowing by `saver_id` would then apply on save but not in the preview. Invalid IDs and errors fail closed to the strictest policy.
+
 == Changelog ==
 
 = Unreleased =
+* Added: `wp_texy_effective_policy( $post_id, $saver_id )` returns the intersection of the post policy and the saver's policy for editor previews, so a `wp_texy_policy` filter narrowing by `saver_id` applies in the preview exactly as on save.
 * Changed: after activation Texy runs for the site owner's own content by default — post types `post` and `page`, category/tag descriptions, typography and hyphenation; comments stay opt-in (off by default). Every feature can be switched separately in settings, and the Plugins screen links to the settings page.
 * Changed: user-facing strings are English in the source with a bundled Czech translation (settings, meta box, WP-CLI, startup notices), so the plugin can be translated on WordPress.org; Czech remains available out of the box; code comments are English as well.
 * Added: the `guest` profile includes code blocks (`FencedCode`, `Delimited` + `DelimitedCode`, `DelimitedPre`), so visitors can post escaped PHP/JavaScript/HTML examples in comments once comments are enabled; raw HTML stays forbidden for guests. Profile definition version bumped to 4.
