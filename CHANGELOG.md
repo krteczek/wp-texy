@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Exceptions outside the Texy render itself (throwing third-party filters, corrupt data, database errors in policy/config/fingerprint/cache I/O) no longer turn content, excerpt, RSS, comment or term output into a 500 or raw HTML; output fails closed to the escaped source, archives and excerpts to a truncated escaped excerpt. `wp_texy_policy()` returns the strictest policy and `wp_texy_config()` a safe generic configuration on error, and a corrupt policy snapshot reads as the strictest policy instead of falling back to the author's.
+- Saving a post can no longer fail because of policy or cache handling; if a narrower snapshot cannot be stored, the strictest policy is stored instead so an older wider snapshot does not stay in force.
+- The render cache holds several fingerprint slots per post (whole content, `<!--nextpage-->` pages, `<!--more-->` detail, REST shape) instead of one, so alternating views no longer overwrite each other's cached HTML. Error fallbacks are never cached as successful HTML, oversized records are not cached, and cache rebuild counts only posts that actually end up with valid cached HTML.
 - `post_id` now always wins over `author_id`; a supplied author can no longer override the post author.
 - Empty tag/class/style arrays in a narrowed policy are treated as restrictive `false` instead of being rejected.
 - Architecture documentation no longer calls the implemented `wp_texy_grants` filter planned.

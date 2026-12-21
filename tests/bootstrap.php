@@ -123,6 +123,15 @@ final class WpTexyStubs
     /** @var list<string>  Pořadí ručně aplikovaných typografických filtrů. */
     public static array $typographyOrder = [];
 
+    /** @var list<string>  Meta klíče, jejichž zápis má hodit výjimku (chyba DB). */
+    public static array $throwOnMetaWriteKeys = [];
+
+    /** @var list<string>  Meta klíče, jejichž první zápis hodí výjimku, další projdou. */
+    public static array $throwOnceOnMetaWriteKeys = [];
+
+    /** @var list<string>  Meta klíče, jejichž čtení má hodit výjimku (chyba DB). */
+    public static array $throwOnMetaReadKeys = [];
+
     public static function reset(): void
     {
         self::$caps = [];
@@ -155,6 +164,9 @@ final class WpTexyStubs
         self::$wptexturizeCalls = 0;
         self::$wpautopCalls = 0;
         self::$typographyOrder = [];
+        self::$throwOnMetaWriteKeys = [];
+        self::$throwOnceOnMetaWriteKeys = [];
+        self::$throwOnMetaReadKeys = [];
     }
 }
 
@@ -412,11 +424,27 @@ function delete_option(string $option): bool
 
 function get_post_meta(int $post_id, string $key = '', bool $single = false): mixed
 {
+    if (in_array($key, WpTexyStubs::$throwOnMetaReadKeys, true)) {
+        throw new RuntimeException('Simulovaná chyba čtení meta.');
+    }
+
     return WpTexyStubs::$meta[$post_id][$key] ?? '';
 }
 
 function update_post_meta(int $post_id, string $meta_key, mixed $meta_value): mixed
 {
+    if (in_array($meta_key, WpTexyStubs::$throwOnMetaWriteKeys, true)) {
+        throw new RuntimeException('Simulovaná chyba zápisu meta.');
+    }
+
+    $onceIndex = array_search($meta_key, WpTexyStubs::$throwOnceOnMetaWriteKeys, true);
+
+    if ($onceIndex !== false) {
+        unset(WpTexyStubs::$throwOnceOnMetaWriteKeys[$onceIndex]);
+
+        throw new RuntimeException('Simulovaná přechodná chyba zápisu meta.');
+    }
+
     // WordPress v update_metadata() volá wp_unslash(); náhrada se chová stejně,
     // aby testy odhalily hodnoty uložené bez wp_slash().
     WpTexyStubs::$meta[$post_id][$meta_key] = wp_unslash($meta_value);

@@ -174,7 +174,7 @@ Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chyb
 4. Ověří původ `$content`: musí přesně odpovídat některému tvaru, který WordPress umí vyrobit z `post_content` (raw zdroj pro REST, stránky po `content_pagination`, `more`/`nextpage` včetně blokových značek, `force_balance_tags()`, výňatkový pipeline, archivní odkaz `the_content_more_link`). Při neshodě obsah do Texy nevstoupí a projde `wp_kses_post()`; nikdy se nepředá surové HTML.
 5. Ověří autora, načte snapshot politiky a použije jej jen v rozsahu aktuálních práv autora.
 6. Texy převede zdroj do HTML s HTML a URL politikou. V archivu se plný výpis nedělá, použije se textový excerpt ze zdroje bez shortcodů.
-7. Výsledek se vrátí; při chybě renderu se vrátí escapovaný zdroj (`Renderer::fallback()`), nikdy surové HTML.
+7. Výsledek se vrátí; při jakékoli chybě (render, politika, konfigurace, otisk, cache I/O) se vrátí escapovaný zdroj (`Renderer::fallback()`), v archivu jen zkrácený výpis (`Renderer::excerptFallback()`), nikdy surové HTML a nikdy 500.
 
 ### 6.4 WordPress filtry
 
@@ -209,8 +209,11 @@ Implementace:
 
 ### 6.6 Chyby
 
-- plný render i excerpt jdou přes `renderSafely()` / `renderExcerptSafely()`;
-- při chybě se vrací escapovaný zdroj v `<pre class="wp-texy-fallback">`;
+- plný render i excerpt jdou přes `renderSafely()` / `renderExcerptSafely()` a celé výstupní cesty (`the_content`, excerpt, RSS, komentáře, termíny) jsou uzavřené fail-closed: výjimka z filtru třetí strany, poškozených dat ani chyby DB nesmí shodit výstup na 500 ani propustit surové HTML;
+- při chybě se vrací escapovaný zdroj v `<pre class="wp-texy-fallback">`; excerpt a archiv vrací jen zkrácený escapovaný výpis, nikdy celý zdroj;
+- `wp_texy_policy()` při chybě vrací nejpřísnější politiku (guest bez syntaxí a HTML), `wp_texy_config()` bezpečnou generickou konfiguraci; poškozený snapshot politiky se čte jako nejpřísnější politika, ne jako politika autora;
+- házející filtr `wp_texy_grants` spadne na vestavěné profily, házející registrátor vlastních syntaxí se přeskočí a bez verze syntaxí se cache nepoužije;
+- uložení příspěvku (`ensurePolicy()`) výjimkou nikdy nespadne; když se užší snapshot nepodaří uložit, pokusí se uložit nejpřísnější politiku a zahodit cache, aby starší širší snapshot nezůstal v platnosti;
 - nevalidní UTF-8 se v fallbacku nahradí U+FFFD (`ENT_SUBSTITUTE`);
 - chyba se loguje jen při `WP_DEBUG`.
 
@@ -273,10 +276,24 @@ Server vždy rozhoduje, jakou syntaxi a HTML může daný autor použít; klient
 
 Cache je optimalizace, nikoliv zdroj bezpečnostních rozhodnutí.
 
-Ukládá se do post meta:
+Ukládá se do jednoho post meta `_wp_texy_html` jako záznam s více sloty
+otisk => HTML (formát 4; starší `_wp_texy_html_fingerprint` zůstává jen
+kvůli úklidu). Celek, stránka po `<!--nextpage-->`, detail s kotvou
+`<!--more-->` i REST tvar mají každý vlastní otisk a nesmí se navzájem
+přepisovat. Drží se nejvýše 4 sloty a záznam do 1 MiB; nejstarší sloty
+vypadnou první a větší HTML se nekešuje. Při souběžných zápisech zůstane
+celý záznam jedné generace — nejhůř se ztratí slot, nikdy se nepoužije
+HTML patřící k jinému otisku.
 
-- `_wp_texy_html` – vyrenderované HTML;
-- `_wp_texy_html_fingerprint` – otisk.
+Chybový fallback se nikdy nekešuje jako úspěšné HTML: přechodná chyba
+registrátoru syntaxe ani zdroj nad limit nesmí pro daný otisk zůstat
+v cache natrvalo. Rebuild počítá a hlásí jen příspěvky, pro které je
+po něm v cache skutečně platné HTML celého obsahu.
+
+Excerpt, komentáře a popisy termínů se zatím nekešují: excerpt se
+renderuje jako text z celého zdroje při každém archivu a komentáře
+s termíny nemají příspěvkovou identitu pro klíč a invalidaci. Je to
+vědomě otevřený výkonnostní bod, ne korektnostní.
 
 Otisk obsahuje zdrojový text, politiku, locale, konfiguraci renderu, verzi Texy, verzi pluginu, epochu, formát cache a **fingerprint vlastních syntaxí**. Při neshodě se HTML nikdy nepoužije.
 

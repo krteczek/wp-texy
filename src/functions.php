@@ -11,6 +11,33 @@ use WpTexy\RenderConfig;
 use WpTexy\Renderer;
 use WpTexy\Settings;
 
+if (!function_exists('_wp_texy_log_error')) {
+    /**
+     * Zaloguje chybu jen při zapnutém WP_DEBUG; výstup nikdy neshazuje.
+     */
+    function _wp_texy_log_error(Throwable $error): void
+    {
+        if (defined('WP_DEBUG') && WP_DEBUG) {
+            error_log(sprintf(
+                'WP Texy!: %s: %s',
+                $error::class,
+                $error->getMessage(),
+            ));
+        }
+    }
+}
+
+if (!function_exists('_wp_texy_fail_closed_policy')) {
+    /**
+     * Nejpřísnější politika pro chybové stavy: žádná syntaxe, žádné HTML.
+     * Konstruuje se bez filtrů, aby nemohla selhat stejným způsobem.
+     */
+    function _wp_texy_fail_closed_policy(): Policy
+    {
+        return new Policy(Profiles::GUEST, [], allowedTags: false, version: Profiles::VERSION);
+    }
+}
+
 if (!function_exists('_wp_texy_apply_policy_filter')) {
     /**
      * Filtr `wp_texy_policy` smí politiku jen zúžit.
@@ -80,7 +107,15 @@ if (!function_exists('_wp_texy_syntax_registrars')) {
             return [];
         }
 
-        $registrars = apply_filters('wp_texy_syntaxes', []);
+        try {
+            $registrars = apply_filters('wp_texy_syntaxes', []);
+        } catch (Throwable $error) {
+            // Bez registrátorů se vlastní syntaxe prostě nezaregistrují;
+            // výstup kvůli cizímu filtru padat nesmí.
+            _wp_texy_log_error($error);
+
+            return [];
+        }
 
         if (!is_array($registrars)) {
             return [];
@@ -108,7 +143,14 @@ if (!function_exists('_wp_texy_syntax_fingerprint')) {
             return '';
         }
 
-        $fingerprint = apply_filters('wp_texy_syntaxes_fingerprint', '');
+        try {
+            $fingerprint = apply_filters('wp_texy_syntaxes_fingerprint', '');
+        } catch (Throwable $error) {
+            // Bez verze se cache nepoužije (viz _wp_texy_syntax_cache_usable()).
+            _wp_texy_log_error($error);
+
+            return '';
+        }
 
         return is_string($fingerprint) ? $fingerprint : '';
     }
@@ -143,6 +185,22 @@ if (!function_exists('wp_texy_policy')) {
      * @param array<string, mixed> $context author_id, post_id, context
      */
     function wp_texy_policy(array $context = []): Policy
+    {
+        try {
+            return _wp_texy_policy_unchecked($context);
+        } catch (Throwable $error) {
+            // Házející filtr, poškozená data ani chyba DB nesmí shodit
+            // výstup ani rozšířit práva: platí nejpřísnější politika.
+            _wp_texy_log_error($error);
+
+            return _wp_texy_fail_closed_policy();
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    function _wp_texy_policy_unchecked(array $context = []): Policy
     {
         $postId = isset($context['post_id']) && is_int($context['post_id'])
             ? $context['post_id']
@@ -224,6 +282,38 @@ if (!function_exists('wp_texy_config')) {
      * @return array<string, mixed>
      */
     function wp_texy_config(array $context = []): array
+    {
+        try {
+            return _wp_texy_config_unchecked($context);
+        } catch (Throwable $error) {
+            // Editor dostane bezpečnou generickou konfiguraci (guest bez
+            // syntaxí), ne výjimku a ne širší práva, než lze ověřit.
+            _wp_texy_log_error($error);
+
+            return [
+                'api_version' => defined('WP_TEXY_API_VERSION') ? WP_TEXY_API_VERSION : 1,
+                'profile_id' => Profiles::GUEST,
+                'policy_version' => Profiles::VERSION,
+                'is_texy' => null,
+                'allowed_syntax' => [],
+                'locale' => isset($context['locale']) && is_string($context['locale'])
+                    ? $context['locale']
+                    : Renderer::DEFAULT_LOCALE,
+                'render_config' => [
+                    'heading_top' => 2,
+                    'typography' => true,
+                    'hyphenation' => true,
+                ],
+                'post_types' => [],
+            ];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     * @return array<string, mixed>
+     */
+    function _wp_texy_config_unchecked(array $context = []): array
     {
         $policy = wp_texy_policy($context);
 

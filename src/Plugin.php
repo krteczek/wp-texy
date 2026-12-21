@@ -183,6 +183,24 @@ final class Plugin
         // Příznak platí jen pro jedno volání filtru the_content.
         $this->texyRendered = false;
 
+        try {
+            return $this->filterContentChecked($content);
+        } catch (Throwable $error) {
+            // Politika, konfigurace, otisk ani cache I/O nesmí shodit
+            // the_content na 500 ani propustit surové HTML. Fallback je
+            // escapovaný zdroj; v archivu jen zkrácený výpis.
+            $this->logRenderError($error);
+            $this->texyRendered = true;
+
+            return $this->isArchiveViewSafely()
+                ? Renderer::excerptFallback($content, $this->excerptWordsSafely())
+                : Renderer::fallback($content);
+        }
+    }
+
+    private function filterContentChecked(string $content): string
+    {
+
         $post = get_post();
 
         if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
@@ -235,14 +253,21 @@ final class Plugin
             $config,
             _wp_texy_syntax_fingerprint(),
         );
-        $cached = $this->cache->get($post->ID, $fingerprint);
+        $cached = $this->cacheGet($post->ID, $fingerprint);
 
         if ($cached !== null) {
             return $cached;
         }
 
-        $html = $this->renderSafely($source, $policy, $locale, $config);
-        $this->cache->put($post->ID, $fingerprint, $html);
+        $html = $this->tryRender($source, $policy, $locale, $config);
+
+        if ($html === null) {
+            // Chybový fallback se nekešuje jako úspěch: přechodná chyba
+            // nesmí pro daný otisk zůstat natrvalo.
+            return Renderer::fallback($source);
+        }
+
+        $this->cachePut($post->ID, $fingerprint, $html);
 
         return $html;
     }
@@ -629,6 +654,17 @@ final class Plugin
      */
     public function filterExcerpt(string $excerpt): string
     {
+        try {
+            return $this->filterExcerptChecked($excerpt);
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+
+            return Renderer::excerptFallback($excerpt, $this->excerptWordsSafely());
+        }
+    }
+
+    private function filterExcerptChecked(string $excerpt): string
+    {
         $post = get_post();
 
         if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
@@ -665,6 +701,17 @@ final class Plugin
      */
     public function filterExcerptForRead(string $excerpt, mixed $post = null): string
     {
+        try {
+            return $this->filterExcerptForReadChecked($excerpt, $post);
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+
+            return Renderer::excerptFallback($excerpt, $this->excerptWordsSafely());
+        }
+    }
+
+    private function filterExcerptForReadChecked(string $excerpt, mixed $post = null): string
+    {
         $post = get_post($post);
 
         if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
@@ -695,11 +742,17 @@ final class Plugin
      */
     public function filterComment(string $commentText, mixed $comment = null): string
     {
-        if ($this->settings->get('comments') !== true) {
-            return $commentText;
-        }
+        try {
+            if ($this->settings->get('comments') !== true) {
+                return $commentText;
+            }
 
-        return $this->renderGuestContent($commentText);
+            return $this->renderGuestContent($commentText);
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+
+            return Renderer::fallback($commentText);
+        }
     }
 
     /**
@@ -707,11 +760,17 @@ final class Plugin
      */
     public function filterTermDescription(string $description, int $termId = 0, string $taxonomy = ''): string
     {
-        if ($this->settings->get('terms') !== true) {
-            return $description;
-        }
+        try {
+            if ($this->settings->get('terms') !== true) {
+                return $description;
+            }
 
-        return $this->renderGuestContent($description);
+            return $this->renderGuestContent($description);
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+
+            return Renderer::fallback($description);
+        }
     }
 
     /**
@@ -1081,24 +1140,60 @@ final class Plugin
      * - Starší příspěvky bez otisku obsahu se při prvním uložení zužují
      *   i podle ukládajícího, při rebuildu se snapshot jen zachová.
      */
-    public function ensurePolicy(int $postId, bool $fromSave = false): void
+    /**
+     * Vrací true, když je po volání v cache platné HTML celého obsahu
+     * (zahřáté teď, nebo už tam bylo). Rebuild podle toho počítá jen
+     * skutečně přebudované příspěvky.
+     *
+     * Výjimka odsud nikdy nepropadne: uložení příspěvku nesmí spadnout
+     * kvůli politice ani cache. Když se užší snapshot nepodaří uložit,
+     * pokusí se uložit nejpřísnější politiku a zahodit cache, aby starší
+     * širší snapshot nezůstal v platnosti (fail closed).
+     */
+    public function ensurePolicy(int $postId, bool $fromSave = false): bool
+    {
+        $snapshotStored = false;
+
+        try {
+            return $this->ensurePolicyChecked($postId, $fromSave, $snapshotStored);
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+
+            if (!$snapshotStored) {
+                try {
+                    PolicyStore::store($postId, _wp_texy_fail_closed_policy());
+                } catch (Throwable) {
+                    // Ani nouzový zápis neprošel; víc v téhle situaci udělat nejde.
+                }
+            }
+
+            try {
+                $this->cache->forget($postId);
+            } catch (Throwable) {
+            }
+
+            return false;
+        }
+    }
+
+    private function ensurePolicyChecked(int $postId, bool $fromSave, bool &$snapshotStored): bool
     {
         if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
-            return;
+            return false;
         }
 
         if (wp_is_post_autosave($postId) !== false || wp_is_post_revision($postId) !== false) {
-            return;
+            return false;
         }
 
         if (!PostMeta::isTexy($postId)) {
-            return;
+            return false;
         }
 
         $post = get_post($postId);
 
         if (!$post instanceof \WP_Post) {
-            return;
+            return false;
         }
 
         $locale = $this->locale();
@@ -1131,12 +1226,26 @@ final class Plugin
         }
 
         if ($stored === null || $stored->fingerprint() !== $snapshot->fingerprint()) {
-            PolicyStore::store($postId, $snapshot);
+            if (!PolicyStore::store($postId, $snapshot)) {
+                // Zápis selhal bez výjimky: starší (možná širší) snapshot
+                // nesmí zůstat v platnosti. Nouzově nejpřísnější politika;
+                // když ani ta nejde uložit, aspoň se zahodí cache a otisk
+                // obsahu se neposune, takže další uložení zkusí znovu.
+                if (!PolicyStore::store($postId, _wp_texy_fail_closed_policy())) {
+                    $this->cache->forget($postId);
+
+                    return false;
+                }
+            }
         }
 
         if ($storedHash !== $contentHash) {
             PolicyStore::storeHash($postId, $contentHash);
         }
+
+        // Odteď už chyba nesmí snapshot přepsat nouzovou politikou:
+        // uložený snapshot je platný, selhat může jen zahřívání cache.
+        $snapshotStored = true;
 
         // Cache se zahřívá podle politiky, kterou skutečně použije render.
         $policy = $this->policyForPost($post);
@@ -1145,7 +1254,7 @@ final class Plugin
             // Stará cache by mohla být z jiné verze syntaxí; nikdy ji nepoužij.
             $this->cache->forget($postId);
 
-            return;
+            return false;
         }
 
         $fingerprint = $this->cache->fingerprint(
@@ -1156,27 +1265,44 @@ final class Plugin
             _wp_texy_syntax_fingerprint(),
         );
 
-        if ($this->cache->get($postId, $fingerprint) !== null) {
-            return;
+        if ($this->cacheGet($postId, $fingerprint) !== null) {
+            return true;
         }
 
         // Cache se doplní i tehdy, když se politika nezměnila. Bez toho by
-        // `wp texy cache rebuild` po flushi nic nepřegeneroval.
-        $html = $this->renderSafely($source, $policy, $locale, $config);
-        $this->cache->put($postId, $fingerprint, $html);
+        // `wp texy cache rebuild` po flushi nic nepřegeneroval. Chybový
+        // fallback se ale nekešuje a příspěvek se nepočítá jako přebudovaný.
+        $html = $this->tryRender($source, $policy, $locale, $config);
+
+        if ($html === null) {
+            return false;
+        }
+
+        return $this->cachePut($postId, $fingerprint, $html);
     }
 
     /**
-     * Přebuduje cache všech Texy příspěvků. Vrací počet.
+     * Přebuduje cache všech Texy příspěvků.
+     *
+     * Vrací počet příspěvků, pro které je po rebuildu v cache platné HTML
+     * celého obsahu. Příspěvky, jejichž render selhal (fallback se
+     * nekešuje), se nepočítají — hlášení nesmí tvrdit opak.
      */
     public function rebuildCache(): int
     {
         $count = 0;
 
         foreach ($this->cache->texyPostIds() as $postId) {
-            $this->cache->forget($postId);
-            $this->ensurePolicy($postId);
-            $count++;
+            try {
+                $this->cache->forget($postId);
+            } catch (Throwable $error) {
+                $this->logRenderError($error);
+                continue;
+            }
+
+            if ($this->ensurePolicy($postId)) {
+                $count++;
+            }
         }
 
         return $count;
@@ -1235,12 +1361,24 @@ final class Plugin
 
     private function renderSafely(string $source, Policy $policy, string $locale, RenderConfig $config): string
     {
+        return $this->tryRender($source, $policy, $locale, $config)
+            ?? Renderer::fallback($source);
+    }
+
+    /**
+     * Render, který při chybě vrací null místo fallbacku.
+     *
+     * Volající, kteří výsledek kešují, tak poznají úspěch od chyby
+     * a chybový fallback nikdy neuloží jako platné HTML.
+     */
+    private function tryRender(string $source, Policy $policy, string $locale, RenderConfig $config): ?string
+    {
         try {
             return $this->renderer()->render($source, $policy, $locale, $config);
         } catch (Throwable $error) {
             $this->logRenderError($error);
 
-            return Renderer::fallback($source);
+            return null;
         }
     }
 
@@ -1251,7 +1389,57 @@ final class Plugin
         } catch (Throwable $error) {
             $this->logRenderError($error);
 
-            return Renderer::fallback($source);
+            // Výpis nikdy nevypisuje celý zdroj, ani při chybě.
+            return Renderer::excerptFallback($source, $words);
+        }
+    }
+
+    /**
+     * Čtení cache nesmí shodit výstup; chyba znamená prostě cache miss.
+     */
+    private function cacheGet(int $postId, string $fingerprint): ?string
+    {
+        try {
+            return $this->cache->get($postId, $fingerprint);
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+
+            return null;
+        }
+    }
+
+    /**
+     * Zápis cache nesmí shodit výstup ani zahodit úspěšně vyrenderované
+     * HTML. Vrací, jestli je záznam skutečně uložený.
+     */
+    private function cachePut(int $postId, string $fingerprint, string $html): bool
+    {
+        try {
+            $this->cache->put($postId, $fingerprint, $html);
+
+            return $this->cache->get($postId, $fingerprint) !== null;
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+
+            return false;
+        }
+    }
+
+    private function isArchiveViewSafely(): bool
+    {
+        try {
+            return $this->isArchiveView();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    private function excerptWordsSafely(): int
+    {
+        try {
+            return (int) $this->settings->get('excerpt_words');
+        } catch (Throwable) {
+            return Renderer::EXCERPT_WORDS;
         }
     }
 

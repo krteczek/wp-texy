@@ -173,7 +173,21 @@ final class Profiles
             return self::SYNTAX;
         }
 
-        $filtered = apply_filters('wp_texy_grants', self::SYNTAX);
+        try {
+            $filtered = apply_filters('wp_texy_grants', self::SYNTAX);
+        } catch (\Throwable $error) {
+            // Házející filtr nesmí shodit výstup; platí vestavěné profily,
+            // nikdy nic širšího, než definuje kód pluginu.
+            if (defined('WP_DEBUG') && WP_DEBUG) {
+                error_log(sprintf(
+                    'WP Texy!: filtr wp_texy_grants selhal (%s): %s',
+                    $error::class,
+                    $error->getMessage(),
+                ));
+            }
+
+            return self::SYNTAX;
+        }
 
         if (!is_array($filtered)) {
             return self::SYNTAX;

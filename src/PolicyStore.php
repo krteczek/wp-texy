@@ -43,20 +43,26 @@ final class PolicyStore
         $decoded = json_decode($stored, true);
 
         if (!is_array($decoded)) {
-            return null;
+            // Poškozený snapshot (včetně nevalidního UTF-8) nesmí spadnout
+            // zpět na širší politiku autora: platí nejpřísnější politika.
+            return self::corruptSnapshotPolicy();
         }
 
         try {
             return Policy::fromArray($decoded);
         } catch (InvalidArgumentException) {
-            return null;
+            return self::corruptSnapshotPolicy();
         }
     }
 
-    public static function store(int $postId, Policy $policy): void
+    /**
+     * Uloží snapshot. Vrací false, když zápis selhal — volající pak nesmí
+     * předpokládat, že užší snapshot v databázi skutečně je.
+     */
+    public static function store(int $postId, Policy $policy): bool
     {
         if ($postId <= 0) {
-            return;
+            return false;
         }
 
         $json = wp_json_encode(
@@ -64,9 +70,19 @@ final class PolicyStore
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
         );
 
-        if (is_string($json)) {
-            update_post_meta($postId, self::META, wp_slash($json));
+        if (!is_string($json)) {
+            return false;
         }
+
+        return update_post_meta($postId, self::META, wp_slash($json)) !== false;
+    }
+
+    /**
+     * Nejpřísnější politika pro poškozený snapshot: žádná syntaxe, žádné HTML.
+     */
+    private static function corruptSnapshotPolicy(): Policy
+    {
+        return new Policy(Profiles::GUEST, [], allowedTags: false, version: Profiles::VERSION);
     }
 
     /**

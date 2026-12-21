@@ -102,6 +102,23 @@ final class Renderer
         return '<pre class="wp-texy-fallback">' . self::escape($source) . '</pre>';
     }
 
+    /**
+     * Náhradní výpis při chybě: jen začátek zdroje jako escapovaný text.
+     *
+     * Archiv ani excerpt nesmí při chybě vypsat celý zdroj (může mít
+     * přes megabajt); stačí stejný počet slov jako u běžného výpisu.
+     */
+    public static function excerptFallback(string $source, int $words = self::EXCERPT_WORDS): string
+    {
+        // Oříznutí před zpracováním drží náklady i u patologicky dlouhého zdroje;
+        // případný rozbitý UTF-8 znak na hranici nahradí ENT_SUBSTITUTE.
+        $head = substr($source, 0, 16384);
+        $collapsed = preg_replace('/\s+/u', ' ', $head);
+        $text = self::limitWords(trim($collapsed ?? $head), $words);
+
+        return '<p class="wp-texy-excerpt wp-texy-fallback">' . self::escape($text) . '</p>';
+    }
+
     private function createTexy(
         string $source,
         Policy $policy,

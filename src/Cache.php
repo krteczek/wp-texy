@@ -13,9 +13,11 @@ use Texy\Texy;
  * konfiguraci, verzi enginu i „epochu“ (tu zvedá změna nastavení nebo
  * upgrade). Bez shody otisku se HTML nikdy nepoužije.
  *
- * Otisk a HTML jsou v jednom záznamu (jedno meta). Při souběžných
- * zápisech tak vždy zůstane celý záznam jedné generace; nikdy HTML
- * vykreslené podle jedné politiky s otiskem jiné.
+ * Záznam (jedno meta) drží několik slotů otisk => HTML: celý obsah,
+ * stránka po <!--nextpage--> i detail s kotvou <!--more--> mají každý
+ * svůj otisk a nesmí se navzájem přepisovat (thrash). Při souběžných
+ * zápisech zůstane celý záznam jedné generace; nejhůř se ztratí slot,
+ * nikdy se nepoužije HTML patřící k jinému otisku.
  */
 final class Cache
 {
@@ -28,9 +30,15 @@ final class Cache
 
     /**
      * Verze formátu cache. Změna invaliduje i otisky vytvořené starší verzí
-     * pluginu (3: otisk a HTML v jednom záznamu).
+     * pluginu (4: více slotů otisk => HTML v jednom záznamu).
      */
-    private const FORMAT = 3;
+    private const FORMAT = 4;
+
+    /** Kolik segmentů jednoho příspěvku se drží (celek, stránky, detail). */
+    private const MAX_ENTRIES = 4;
+
+    /** Strop velikosti záznamu; větší HTML se prostě nekešuje. */
+    private const MAX_RECORD_BYTES = 1048576;
 
     public function fingerprint(
         string $source,
@@ -54,42 +62,77 @@ final class Cache
 
     public function get(int $postId, string $fingerprint): ?string
     {
-        $record = $this->record($postId);
+        $entries = $this->entries($postId);
 
-        if ($record === null || !hash_equals($record['f'], $fingerprint)) {
-            return null;
+        foreach ($entries as $storedFingerprint => $html) {
+            if (hash_equals($storedFingerprint, $fingerprint)) {
+                return $html;
+            }
         }
 
-        return $record['h'];
+        return null;
     }
 
     /**
-     * Otisk uloženého záznamu (pro diagnostiku a testy).
+     * Otisk naposledy uloženého slotu (pro diagnostiku a testy).
      */
     public function storedFingerprint(int $postId): ?string
     {
-        $record = $this->record($postId);
+        $entries = $this->entries($postId);
 
-        return $record === null ? null : $record['f'];
+        return $entries === [] ? null : array_key_last($entries);
+    }
+
+    /**
+     * Otisky všech uložených slotů (pro diagnostiku a testy).
+     *
+     * @return list<string>
+     */
+    public function storedFingerprints(int $postId): array
+    {
+        return array_keys($this->entries($postId));
     }
 
     public function put(int $postId, string $fingerprint, string $html): void
     {
-        if ($postId <= 0) {
+        if ($postId <= 0 || strlen($html) > self::MAX_RECORD_BYTES) {
             return;
         }
 
-        $record = json_encode(['f' => $fingerprint, 'h' => $html]);
+        $entries = $this->entries($postId);
+        unset($entries[$fingerprint]);
+        $entries[$fingerprint] = $html;
+
+        // Nejstarší sloty vypadnou první; záznam nesmí nafouknout post meta.
+        while (count($entries) > self::MAX_ENTRIES || $this->entriesBytes($entries) > self::MAX_RECORD_BYTES) {
+            unset($entries[array_key_first($entries)]);
+        }
+
+        $record = json_encode(['e' => $entries]);
 
         // Nevalidní UTF-8 json_encode odmítne; takové HTML se nekešuje.
         if ($record === false) {
             return;
         }
 
-        // Jedno meta = jeden zápis: otisk a HTML nemohou patřit k různým generacím.
+        // Jedno meta = jeden zápis: sloty nemohou patřit k různým generacím.
         // update_post_meta() hodnotu unslashuje (update_metadata() volá wp_unslash()),
         // takže bez wp_slash() by záznam přišel o backslashe.
         update_post_meta($postId, self::HTML_META, wp_slash($record));
+    }
+
+    /**
+     * @param array<string, string> $entries
+     */
+    private function entriesBytes(array $entries): int
+    {
+        $bytes = 0;
+
+        foreach ($entries as $fingerprint => $html) {
+            $bytes += strlen($fingerprint) + strlen($html);
+        }
+
+        return $bytes;
     }
 
     public function forget(int $postId): void
@@ -156,27 +199,36 @@ final class Cache
     }
 
     /**
-     * @return array{f: string, h: string}|null
+     * Sloty uloženého záznamu; poškozený nebo starší formát = prázdná cache.
+     *
+     * @return array<string, string>
      */
-    private function record(int $postId): ?array
+    private function entries(int $postId): array
     {
         if ($postId <= 0) {
-            return null;
+            return [];
         }
 
         $stored = get_post_meta($postId, self::HTML_META, true);
 
         if (!is_string($stored) || $stored === '') {
-            return null;
+            return [];
         }
 
-        // Starší formát (holé HTML) není JSON, takže se bere jako chybějící cache.
         $decoded = json_decode($stored, true);
 
-        if (!is_array($decoded) || !is_string($decoded['f'] ?? null) || !is_string($decoded['h'] ?? null)) {
-            return null;
+        if (!is_array($decoded) || !is_array($decoded['e'] ?? null)) {
+            return [];
         }
 
-        return ['f' => $decoded['f'], 'h' => $decoded['h']];
+        $entries = [];
+
+        foreach ($decoded['e'] as $fingerprint => $html) {
+            if (is_string($fingerprint) && is_string($html)) {
+                $entries[$fingerprint] = $html;
+            }
+        }
+
+        return $entries;
     }
 }

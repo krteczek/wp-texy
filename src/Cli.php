@@ -25,7 +25,9 @@ final class Cli
         \WP_CLI::add_command('texy cache rebuild', static function () use ($plugin): void {
             $count = $plugin->rebuildCache();
 
-            \WP_CLI::success(sprintf('Přebudováno %d příspěvků.', $count));
+            // Počet znamená příspěvky se skutečně uloženým HTML v cache;
+            // selhané rendery se nepočítají.
+            \WP_CLI::success(sprintf('Cache přebudována pro %d příspěvků.', $count));
         });
     }
 }

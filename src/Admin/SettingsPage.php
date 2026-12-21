@@ -69,7 +69,7 @@ final class SettingsPage
                 break;
 
             case 'rebuild':
-                $this->plugin->rebuildCache();
+                $rebuiltCount = $this->plugin->rebuildCache();
                 $notice = 'rebuilt';
                 break;
 
@@ -106,7 +106,13 @@ final class SettingsPage
                 $this->invalidate();
         }
 
-        wp_safe_redirect(admin_url('options-general.php?page=' . self::PAGE . '&wp-texy-notice=' . $notice));
+        $redirect = admin_url('options-general.php?page=' . self::PAGE . '&wp-texy-notice=' . $notice);
+
+        if (isset($rebuiltCount)) {
+            $redirect .= '&wp-texy-count=' . $rebuiltCount;
+        }
+
+        wp_safe_redirect($redirect);
         exit;
     }
 
@@ -128,13 +134,24 @@ final class SettingsPage
         $messages = [
             'saved' => __('Nastavení uloženo.', 'wp-texy'),
             'reset' => __('Obnoveno výchozí nastavení.', 'wp-texy'),
+            // Počet doplňuje render() z parametru; bez něj se počet netvrdí.
             'rebuilt' => __('Cache přebudována.', 'wp-texy'),
             'imported' => __('Nastavení importováno.', 'wp-texy'),
             'invalid' => __('Import se nepovedl: není to platný JSON.', 'wp-texy'),
         ];
 
         if (isset($messages[$notice])) {
-            echo '<div class="notice notice-success"><p>' . esc_html($messages[$notice]) . '</p></div>';
+            $message = $messages[$notice];
+
+            if ($notice === 'rebuilt' && isset($_GET['wp-texy-count']) && is_string($_GET['wp-texy-count'])) {
+                $message = sprintf(
+                    /* translators: %d: počet příspěvků s přebudovanou cache */
+                    __('Cache přebudována pro %d příspěvků.', 'wp-texy'),
+                    max(0, (int) $_GET['wp-texy-count']),
+                );
+            }
+
+            echo '<div class="notice notice-success"><p>' . esc_html($message) . '</p></div>';
         }
 
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';

@@ -44,22 +44,30 @@ final class PolicyStoreTest extends TestCase
     }
 
     #[Test]
-    public function brokenJsonIsNull(): void
+    public function brokenJsonIsFailClosedGuest(): void
     {
         update_post_meta(5, PolicyStore::META, '{rozbity json');
 
-        self::assertNull(PolicyStore::forPost(5));
+        // Poškozený snapshot nesmí spadnout zpět na politiku autora.
+        $policy = PolicyStore::forPost(5);
+        self::assertNotNull($policy);
+        self::assertSame('guest', $policy->id);
+        self::assertSame([], $policy->allowedSyntax);
+        self::assertFalse($policy->allowedTags);
     }
 
     #[Test]
-    public function invalidPolicySnapshotIsNull(): void
+    public function invalidPolicySnapshotIsFailClosedGuest(): void
     {
         update_post_meta(5, PolicyStore::META, json_encode([
             'allowedSyntax' => ['phrase/strong' => true],
             'allowedTags' => false,
         ]));
 
-        self::assertNull(PolicyStore::forPost(5));
+        $policy = PolicyStore::forPost(5);
+        self::assertNotNull($policy);
+        self::assertSame('guest', $policy->id);
+        self::assertSame([], $policy->allowedSyntax);
     }
 
     #[Test]

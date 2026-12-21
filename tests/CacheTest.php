@@ -138,13 +138,38 @@ final class CacheTest extends TestCase
     }
 
     #[Test]
-    public function newerRecordReplacesWholeOlderRecord(): void
+    public function segmentsDoNotOverwriteEachOther(): void
     {
-        $this->cache->put(7, 'prisna-politika', '<p>prisne</p>');
-        $this->cache->put(7, 'volna-politika', '<p>volne</p>');
+        // Celek, stránka a detail mají různé otisky a nesmí se přepisovat.
+        $this->cache->put(7, 'celek', '<p>celek</p>');
+        $this->cache->put(7, 'stranka-1', '<p>prvni</p>');
+        $this->cache->put(7, 'stranka-2', '<p>druha</p>');
 
-        self::assertNull($this->cache->get(7, 'prisna-politika'));
-        self::assertSame('<p>volne</p>', $this->cache->get(7, 'volna-politika'));
+        self::assertSame('<p>celek</p>', $this->cache->get(7, 'celek'));
+        self::assertSame('<p>prvni</p>', $this->cache->get(7, 'stranka-1'));
+        self::assertSame('<p>druha</p>', $this->cache->get(7, 'stranka-2'));
+        self::assertSame(['celek', 'stranka-1', 'stranka-2'], $this->cache->storedFingerprints(7));
+    }
+
+    #[Test]
+    public function oldestSegmentIsEvictedBeyondSlotLimit(): void
+    {
+        for ($i = 1; $i <= 6; $i++) {
+            $this->cache->put(7, 'otisk-' . $i, '<p>' . $i . '</p>');
+        }
+
+        self::assertNull($this->cache->get(7, 'otisk-1'));
+        self::assertNull($this->cache->get(7, 'otisk-2'));
+        self::assertSame('<p>6</p>', $this->cache->get(7, 'otisk-6'));
+        self::assertCount(4, $this->cache->storedFingerprints(7));
+    }
+
+    #[Test]
+    public function oversizedHtmlIsNotCached(): void
+    {
+        $this->cache->put(7, 'otisk', str_repeat('x', 1048577));
+
+        self::assertNull($this->cache->get(7, 'otisk'));
     }
 
     #[Test]
