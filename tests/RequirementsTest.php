@@ -117,6 +117,41 @@ final class RequirementsTest extends TestCase
         self::assertArrayHasKey('the_content_feed', \WpTexyStubs::$filters);
         self::assertArrayHasKey('get_the_excerpt', \WpTexyStubs::$filters);
         self::assertArrayHasKey('the_excerpt_rss', \WpTexyStubs::$filters);
+        self::assertArrayHasKey('comment_text', \WpTexyStubs::$filters);
+        self::assertArrayHasKey('term_description', \WpTexyStubs::$filters);
+    }
+
+    #[Test]
+    public function emergencyCommentEscapesHtmlWhenCommentsEnabled(): void
+    {
+        \WpTexyStubs::$options['wp_texy_settings'] = ['comments' => true];
+
+        $html = Requirements::emergencyComment('<script>alert(1)</script>**ahoj**');
+
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringContainsString('&lt;script&gt;', $html);
+        self::assertStringContainsString('**ahoj**', $html);
+    }
+
+    #[Test]
+    public function emergencyTermDescriptionEscapesHtmlWhenTermsEnabled(): void
+    {
+        \WpTexyStubs::$options['wp_texy_settings'] = ['terms' => true];
+
+        $html = Requirements::emergencyTermDescription('<img src=x onerror=alert(1)>Popis');
+
+        self::assertStringNotContainsString('<img', $html);
+        self::assertStringContainsString('Popis', $html);
+    }
+
+    #[Test]
+    public function emergencyGuestContentIsUntouchedWhenDisabled(): void
+    {
+        // Bez zapnutých Texy komentářů/termínů platí běžné chování WP.
+        $content = '<p>Text</p>';
+
+        self::assertSame($content, Requirements::emergencyComment($content));
+        self::assertSame($content, Requirements::emergencyTermDescription($content));
     }
 
     #[Test]

@@ -202,13 +202,22 @@ if (!function_exists('wp_texy_policy')) {
      */
     function _wp_texy_policy_unchecked(array $context = []): Policy
     {
-        $postId = isset($context['post_id']) && is_int($context['post_id'])
-            ? $context['post_id']
-            : 0;
-
         $contextName = isset($context['context']) && is_string($context['context'])
             ? $context['context']
             : 'post';
+
+        // Přítomné, ale neplatné post_id (string z requestu, 0, záporné)
+        // nesmí tiše přepnout na author_id: volající myslel konkrétní
+        // příspěvek, takže bez ověřitelné identity platí guest.
+        if (array_key_exists('post_id', $context)
+            && (!is_int($context['post_id']) || $context['post_id'] <= 0)
+        ) {
+            return _wp_texy_apply_policy_filter(Profiles::forUser(0, $contextName), $context);
+        }
+
+        $postId = isset($context['post_id']) && is_int($context['post_id'])
+            ? $context['post_id']
+            : 0;
 
         if ($postId > 0) {
             $post = function_exists('get_post') ? get_post($postId) : null;

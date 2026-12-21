@@ -24,13 +24,26 @@ use Texy\Texy;
 final class WpToTexyConfigTranslator
 {
     /**
-     * Formulářové prvky, které v Texy obsahu nemají co dělat.
-     * KSES je povolí (jsou součástí `wp_kses_allowed_html('post')`),
-     * ale v Texy zdroji jsou téměř vždy chyba.
+     * Značky, které v Texy obsahu netrusted autora nemají co dělat.
+     *
+     * Formulářové prvky KSES povolí (jsou součástí
+     * `wp_kses_allowed_html('post')`), ale v Texy zdroji jsou téměř
+     * vždy chyba. Zbytek výchozí KSES whitelist nemá; kdyby ho filtr
+     * `wp_kses_allowed_html` přidal, Texy u těchto značek nekontroluje
+     * hodnoty atributů protokolem jako KSES (`<object data>`,
+     * `<iframe srcdoc>`, `<meta http-equiv="refresh">`…), takže by
+     * prošly bez hodnotových kontrol. Proto se nepřenášejí nikdy.
      */
     private const FORBIDDEN_TAGS = [
+        // Formuláře.
         'form', 'input', 'textarea', 'button', 'select', 'option',
         'optgroup', 'fieldset', 'legend', 'label', 'datalist', 'output',
+        'keygen', 'isindex',
+        // Aktivní a vložený obsah, přesměrování, cizí dokumenty.
+        'script', 'style', 'iframe', 'object', 'embed', 'applet',
+        'meta', 'link', 'base', 'frame', 'frameset', 'portal',
+        'fencedframe', 'svg', 'math', 'template', 'noscript', 'title',
+        'head', 'body', 'html', 'xmp', 'noembed', 'noframes', 'plaintext',
     ];
 
     /**
@@ -41,8 +54,20 @@ final class WpToTexyConfigTranslator
      * libovolným `style` překrýt rozhraní webu a libovolným `id`/`class`
      * napodobit prvky administrace, i když mu WordPress `style` hodnotově
      * filtruje a Texy politika třídy a styly zakazuje.
+     *
+     * Zbytek jsou atributy, jejichž hodnoty Texy nekontroluje protokolem
+     * jako KSES: `srcdoc` nese celý HTML dokument, `poster`/`data` a
+     * další URL atributy by prošly i s `javascript:`/`data:` schématem
+     * a `formaction`/`ping`/`action` míří mimo obsah příspěvku.
+     * `href`/`src` tu nejsou: ty Texy URL politika kontroluje.
      */
-    private const FORBIDDEN_ATTRIBUTES = ['class', 'id', 'style'];
+    private const FORBIDDEN_ATTRIBUTES = [
+        'class', 'id', 'style',
+        'srcdoc', 'formaction', 'ping', 'action', 'poster', 'data',
+        'background', 'longdesc', 'usemap', 'profile', 'manifest',
+        'code', 'codebase', 'archive', 'classid', 'dynsrc', 'lowsrc',
+        'icon', 'xlink:href',
+    ];
 
     /**
      * Získá oprávnění autora a seznam povolených HTML značek

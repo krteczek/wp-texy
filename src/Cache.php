@@ -14,8 +14,9 @@ use Texy\Texy;
  * upgrade). Bez shody otisku se HTML nikdy nepoužije.
  *
  * Záznam (jedno meta) drží několik slotů otisk => HTML: celý obsah,
- * stránka po <!--nextpage--> i detail s kotvou <!--more--> mají každý
- * svůj otisk a nesmí se navzájem přepisovat (thrash). Při souběžných
+ * stránka po <!--nextpage-->, detail s kotvou <!--more--> i excerpt
+ * mají každý svůj otisk a nesmí se navzájem přepisovat (thrash).
+ * Při souběžných
  * zápisech zůstane celý záznam jedné generace; nejhůř se ztratí slot,
  * nikdy se nepoužije HTML patřící k jinému otisku.
  */
@@ -34,8 +35,8 @@ final class Cache
      */
     private const FORMAT = 4;
 
-    /** Kolik segmentů jednoho příspěvku se drží (celek, stránky, detail). */
-    private const MAX_ENTRIES = 4;
+    /** Kolik segmentů jednoho příspěvku se drží (celek, stránky, detail, excerpt). */
+    private const MAX_ENTRIES = 6;
 
     /** Strop velikosti záznamu; větší HTML se prostě nekešuje. */
     private const MAX_RECORD_BYTES = 1048576;
@@ -46,8 +47,9 @@ final class Cache
         string $locale,
         RenderConfig $config,
         string $syntaxFingerprint = '',
+        string $variant = '',
     ): string {
-        return hash('sha256', implode('|', [
+        $parts = [
             'wp-texy:' . $this->pluginVersion(),
             'texy:' . Texy::Version,
             'format:' . self::FORMAT,
@@ -57,7 +59,15 @@ final class Cache
             'locale:' . $locale,
             'config:' . $config->fingerprint(),
             'syntax:' . $syntaxFingerprint,
-        ]));
+        ];
+
+        // Varianta odlišuje excerpt od plného HTML téhož zdroje;
+        // prázdná varianta drží otisky plného obsahu beze změny.
+        if ($variant !== '') {
+            $parts[] = 'variant:' . $variant;
+        }
+
+        return hash('sha256', implode('|', $parts));
     }
 
     public function get(int $postId, string $fingerprint): ?string

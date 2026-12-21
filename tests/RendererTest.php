@@ -111,6 +111,43 @@ final class RendererTest extends TestCase
     }
 
     #[Test]
+    public function fallbackHidesDelimitedCommentBlocks(): void
+    {
+        $source = "Viditelny\n\n/--comment\nTAJNA POZNAMKA\n\\--\n\nKonec";
+        $html = Renderer::fallback($source);
+
+        self::assertStringContainsString('Viditelny', $html);
+        self::assertStringContainsString('Konec', $html);
+        self::assertStringNotContainsString('TAJNA', $html);
+    }
+
+    #[Test]
+    public function fallbackHidesNestedAndUnclosedCommentBlocks(): void
+    {
+        $nested = "Pred\n\n/--comment\n/--code\nx\n\\--\nTAJNE DAL\n\\--\n\nPo";
+        $html = Renderer::fallback($nested);
+
+        self::assertStringContainsString('Po', $html);
+        self::assertStringNotContainsString('TAJNE', $html);
+
+        $unclosed = Renderer::fallback("Pred\n\n/--- COMMENT\nTAJNE AZ DO KONCE");
+
+        self::assertStringContainsString('Pred', $unclosed);
+        self::assertStringNotContainsString('TAJNE', $unclosed);
+    }
+
+    #[Test]
+    public function excerptFallbackHidesDelimitedCommentBlocks(): void
+    {
+        $source = "Viditelna slova zde\n\n/--comment\n" . str_repeat('TAJNE ', 100);
+
+        $html = Renderer::excerptFallback($source, 10);
+
+        self::assertStringContainsString('Viditelna', $html);
+        self::assertStringNotContainsString('TAJNE', $html);
+    }
+
+    #[Test]
     public function renderFunctionReturnsHtml(): void
     {
         $html = \wp_texy_render('**tučné**', ['author_id' => 0]);
@@ -262,6 +299,23 @@ final class RendererTest extends TestCase
 
         self::assertIsArray($words);
         self::assertCount(10, $words);
+    }
+
+    #[Test]
+    public function excerptRendersOnlyBoundedSourceHead(): void
+    {
+        // Zdroj delší než excerpt limit se celý nerenderuje; text za
+        // limitem se do výpisu nedostane ani při velkém počtu slov.
+        $source = "Zacatek textu\n\n"
+            . str_repeat("vypln ", 4000)
+            . "\n\nZNACKA-ZA-LIMITEM";
+
+        self::assertGreaterThan(Renderer::EXCERPT_SOURCE_LENGTH, strlen($source));
+
+        $html = (new Renderer())->excerpt($source, Profiles::forUser(0), Renderer::DEFAULT_LOCALE, 200);
+
+        self::assertStringContainsString('Zacatek', $html);
+        self::assertStringNotContainsString('ZNACKA-ZA-LIMITEM', $html);
     }
 
     #[Test]

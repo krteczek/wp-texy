@@ -197,6 +197,83 @@ final class TranslatorTest extends TestCase
     }
 
     #[Test]
+    public function dangerousTagsFromKsesFilterAreNotTranslated(): void
+    {
+        $config = $this->translator->translate([
+            'unfiltered_html' => false,
+            'allowed_html' => [
+                'p' => true,
+                'script' => true,
+                'style' => true,
+                'iframe' => ['src' => true, 'srcdoc' => true],
+                'object' => ['data' => true],
+                'embed' => ['src' => true],
+                'meta' => ['http-equiv' => true, 'content' => true],
+                'link' => ['rel' => true, 'href' => true],
+                'base' => ['href' => true],
+                'frame' => ['src' => true],
+                'svg' => true,
+                'math' => true,
+            ],
+        ]);
+
+        self::assertSame(['p' => []], $config['allowedTags']);
+    }
+
+    #[Test]
+    public function dangerousAttributesFromKsesFilterAreNotTranslated(): void
+    {
+        $config = $this->translator->translate([
+            'unfiltered_html' => false,
+            'allowed_html' => [
+                '*' => ['srcdoc' => true, 'title' => true],
+                'video' => ['src' => true, 'poster' => true],
+                'div' => [
+                    'data' => true,
+                    'formaction' => true,
+                    'ping' => true,
+                    'action' => true,
+                    'background' => true,
+                    'xlink:href' => true,
+                    'title' => true,
+                ],
+            ],
+        ]);
+
+        self::assertSame(['title'], $config['allowedTags']['*']);
+        self::assertSame(['src'], $config['allowedTags']['video']);
+        self::assertSame(['title'], $config['allowedTags']['div']);
+    }
+
+    #[Test]
+    public function authorRenderStripsObjectIframeAndVideoPoster(): void
+    {
+        \WpTexyStubs::$kses = [
+            'post' => [
+                'object' => ['data' => true],
+                'iframe' => ['srcdoc' => true],
+                'video' => ['poster' => true],
+                'meta' => ['http-equiv' => true, 'content' => true],
+                'link' => ['rel' => true, 'href' => true],
+            ],
+        ];
+
+        $source = '<object data="data:text/html,x"></object>'
+            . '<iframe srcdoc="&lt;script&gt;alert(1)&lt;/script&gt;"></iframe>'
+            . '<video poster="javascript:alert(1)"></video>'
+            . '<meta http-equiv="refresh" content="0;url=https://evil.example">'
+            . '<link rel="stylesheet" href="https://evil.example/x.css">';
+
+        $html = \wp_texy_render($source, ['author_id' => 2]);
+
+        self::assertStringNotContainsString('<object', $html);
+        self::assertStringNotContainsString('<iframe', $html);
+        self::assertStringNotContainsString('poster=', $html);
+        self::assertStringNotContainsString('<meta', $html);
+        self::assertStringNotContainsString('<link', $html);
+    }
+
+    #[Test]
     public function invalidInputIsRejected(): void
     {
         $this->expectException(InvalidArgumentException::class);

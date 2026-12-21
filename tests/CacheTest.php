@@ -71,6 +71,22 @@ final class CacheTest extends TestCase
     }
 
     #[Test]
+    public function fingerprintChangesWithVariant(): void
+    {
+        $base = $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig());
+
+        // Excerpt téhož zdroje nesmí sdílet slot s plným HTML.
+        self::assertNotSame(
+            $base,
+            $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig(), '', 'excerpt:55'),
+        );
+        self::assertNotSame(
+            $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig(), '', 'excerpt:55'),
+            $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig(), '', 'excerpt:10'),
+        );
+    }
+
+    #[Test]
     public function fingerprintChangesWithEpoch(): void
     {
         $before = $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig());
@@ -154,14 +170,15 @@ final class CacheTest extends TestCase
     #[Test]
     public function oldestSegmentIsEvictedBeyondSlotLimit(): void
     {
-        for ($i = 1; $i <= 6; $i++) {
+        for ($i = 1; $i <= 8; $i++) {
             $this->cache->put(7, 'otisk-' . $i, '<p>' . $i . '</p>');
         }
 
         self::assertNull($this->cache->get(7, 'otisk-1'));
         self::assertNull($this->cache->get(7, 'otisk-2'));
-        self::assertSame('<p>6</p>', $this->cache->get(7, 'otisk-6'));
-        self::assertCount(4, $this->cache->storedFingerprints(7));
+        self::assertSame('<p>8</p>', $this->cache->get(7, 'otisk-8'));
+        // Celek, stránky, detail i excerpt mají vlastní slot.
+        self::assertCount(6, $this->cache->storedFingerprints(7));
     }
 
     #[Test]

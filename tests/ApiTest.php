@@ -94,6 +94,18 @@ final class ApiTest extends TestCase
     }
 
     #[Test]
+    public function invalidPostIdNeverFallsBackToAuthor(): void
+    {
+        // String z requestu, nula i záporné ID: volající myslel příspěvek,
+        // takže bez ověřitelné identity platí guest, ne author_id.
+        foreach (['10', 0, -1, null, true] as $postId) {
+            $policy = \wp_texy_policy(['post_id' => $postId, 'author_id' => 2]);
+
+            self::assertSame(Profiles::GUEST, $policy->id);
+        }
+    }
+
+    #[Test]
     public function authorIdIsUsedWithoutPostId(): void
     {
         $policy = \wp_texy_policy(['author_id' => 2]);

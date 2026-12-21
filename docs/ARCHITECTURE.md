@@ -164,7 +164,7 @@ KSES se nikdy nevypíná globálně ani pro jiné post typy. `post_content` se u
 
 Proto render rozlišuje ověřený obsah příspěvku od cizího řetězce. Obsah, který nelze přesně odvodit z uloženého zdroje, se do Texy nepředá a projde standardním post KSES (`wp_kses_post()`); nikdy se nevypíše jako surové HTML.
 
-Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chybějící `vendor/`), zůstane při aktivním pluginu aspoň nouzový sanitizér z `Compat\Requirements`: obsah a excerpt příspěvků s `_wp_texy = 1` projdou `wp_kses_post()` místo výpisu surového zdroje. Deaktivaci pluginu ani ruční smazání jeho souborů ošetřit nelze; obojí je bezpečnostní riziko a readme před ním varuje.
+Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chybějící `vendor/`), zůstane při aktivním pluginu aspoň nouzový sanitizér z `Compat\Requirements`: obsah a excerpt příspěvků s `_wp_texy = 1` projdou `wp_kses_post()` místo výpisu surového zdroje a při zapnutých Texy komentářích/popisech termínů se jejich HTML escapuje stejně, jako by je escapoval guest profil. Deaktivaci pluginu ani ruční smazání jeho souborů ošetřit nelze; obojí je bezpečnostní riziko a readme před ním varuje.
 
 ### 6.3 Renderovací pipeline
 
@@ -174,7 +174,7 @@ Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chyb
 4. Ověří původ `$content`: musí přesně odpovídat některému tvaru, který WordPress umí vyrobit z `post_content` (raw zdroj pro REST, stránky po `content_pagination`, `more`/`nextpage` včetně blokových značek, `force_balance_tags()`, výňatkový pipeline, archivní odkaz `the_content_more_link`). Při neshodě obsah do Texy nevstoupí a projde `wp_kses_post()`; nikdy se nepředá surové HTML.
 5. Ověří autora, načte snapshot politiky a použije jej jen v rozsahu aktuálních práv autora.
 6. Texy převede zdroj do HTML s HTML a URL politikou. V archivu se plný výpis nedělá, použije se textový excerpt ze zdroje bez shortcodů.
-7. Výsledek se vrátí; při jakékoli chybě (render, politika, konfigurace, otisk, cache I/O) se vrátí escapovaný zdroj (`Renderer::fallback()`), v archivu jen zkrácený výpis (`Renderer::excerptFallback()`), nikdy surové HTML a nikdy 500.
+7. Výsledek se vrátí; při jakékoli chybě (render, politika, konfigurace, otisk, cache I/O) se vrátí escapovaný zdroj (`Renderer::fallback()`), v archivu jen zkrácený výpis (`Renderer::excerptFallback()`), nikdy surové HTML a nikdy 500. Skryté `/--comment` bloky se z fallbacku odstraňují, aby autorovy neveřejné poznámky neunikly ani při chybě renderu.
 
 ### 6.4 WordPress filtry
 
@@ -279,8 +279,8 @@ Cache je optimalizace, nikoliv zdroj bezpečnostních rozhodnutí.
 Ukládá se do jednoho post meta `_wp_texy_html` jako záznam s více sloty
 otisk => HTML (formát 4; starší `_wp_texy_html_fingerprint` zůstává jen
 kvůli úklidu). Celek, stránka po `<!--nextpage-->`, detail s kotvou
-`<!--more-->` i REST tvar mají každý vlastní otisk a nesmí se navzájem
-přepisovat. Drží se nejvýše 4 sloty a záznam do 1 MiB; nejstarší sloty
+`<!--more-->`, REST tvar i excerpt mají každý vlastní otisk a nesmí se
+navzájem přepisovat. Drží se nejvýše 6 slotů a záznam do 1 MiB; nejstarší sloty
 vypadnou první a větší HTML se nekešuje. Při souběžných zápisech zůstane
 celý záznam jedné generace — nejhůř se ztratí slot, nikdy se nepoužije
 HTML patřící k jinému otisku.
@@ -290,10 +290,15 @@ registrátoru syntaxe ani zdroj nad limit nesmí pro daný otisk zůstat
 v cache natrvalo. Rebuild počítá a hlásí jen příspěvky, pro které je
 po něm v cache skutečně platné HTML celého obsahu.
 
-Excerpt, komentáře a popisy termínů se zatím nekešují: excerpt se
-renderuje jako text z celého zdroje při každém archivu a komentáře
-s termíny nemají příspěvkovou identitu pro klíč a invalidaci. Je to
-vědomě otevřený výkonnostní bod, ne korektnostní.
+Excerpt se kešuje ve stejném záznamu jako plné HTML, jen s vlastní
+variantou otisku včetně počtu slov, a renderuje se z nejvýše prvních
+8 KiB zdroje (`Renderer::EXCERPT_SOURCE_LENGTH`); u příspěvku, jehož
+viditelný text začíná až za limitem, může být výpis kratší nebo prázdný.
+Komentáře a popisy termínů se nekešují (nemají příspěvkovou identitu
+pro klíč a invalidaci), místo toho se guest zdroj delší než 16 KiB
+(`Plugin::MAX_GUEST_SOURCE_LENGTH`) nerenderuje a vypíše se escapovaný
+jako text. Ani jeden z těchto výstupů tak nemůže při každém anonymním
+requestu stát sekundy CPU.
 
 Otisk obsahuje zdrojový text, politiku, locale, konfiguraci renderu, verzi Texy, verzi pluginu, epochu, formát cache a **fingerprint vlastních syntaxí**. Při neshodě se HTML nikdy nepoužije.
 

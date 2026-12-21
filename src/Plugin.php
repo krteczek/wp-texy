@@ -31,6 +31,17 @@ final class Plugin
 
     public const VERSION_OPTION = 'wp_texy_version';
 
+    /**
+     * Nejdelší guest zdroj (komentář, popis termínu), který se renderuje.
+     *
+     * Guest obsah se nekešuje a nemá autora, který by za něj ručil;
+     * bez limitu by jeden schválený patologický komentář stál při
+     * každém zobrazení stránky sekundy CPU. Delší zdroj se vypíše
+     * escapovaný jako text (fallback), stejně jako zdroj nad
+     * Renderer::MAX_SOURCE_LENGTH.
+     */
+    public const MAX_GUEST_SOURCE_LENGTH = 16384;
+
     private static bool $booted = false;
 
     private static ?self $instance = null;
@@ -226,9 +237,11 @@ final class Plugin
         $policy = $this->policyForPost($post);
 
         if ($this->isArchiveView()) {
-            // Výpis se dělá z celého zdroje, ne z teaseru, který WordPress
-            // už doplnil odkazem „pokračovat ve čtení“.
+            // Výpis se dělá ze zdroje příspěvku, ne z teaseru, který WordPress
+            // už doplnil odkazem „pokračovat ve čtení“. Renderer z něj
+            // renderuje jen ohraničený začátek a výsledek se kešuje.
             return $this->renderExcerptSafely(
+                $post->ID,
                 $this->archiveSource($post),
                 $policy,
                 $locale,
@@ -682,6 +695,7 @@ final class Plugin
         }
 
         return $this->renderExcerptSafely(
+            $post->ID,
             $source,
             $this->policyForPost($post),
             $this->locale(),
@@ -1346,6 +1360,10 @@ final class Plugin
      */
     private function renderGuestContent(string $source): string
     {
+        if (strlen($source) > self::MAX_GUEST_SOURCE_LENGTH) {
+            return Renderer::fallback($source);
+        }
+
         return $this->renderSafely(
             $source,
             wp_texy_policy(),
@@ -1382,16 +1400,52 @@ final class Plugin
         }
     }
 
-    private function renderExcerptSafely(string $source, Policy $policy, string $locale, int $words, RenderConfig $config): string
-    {
+    /**
+     * Excerpt se kešuje ve stejném záznamu jako plné HTML, jen s vlastní
+     * variantou otisku (včetně počtu slov). Bez cache by každý anonymní
+     * request na archiv znovu renderoval začátek zdroje; chybový
+     * fallback se jako úspěch nekešuje, stejně jako u plného obsahu.
+     */
+    private function renderExcerptSafely(
+        int $postId,
+        string $source,
+        Policy $policy,
+        string $locale,
+        int $words,
+        RenderConfig $config,
+    ): string {
+        $fingerprint = null;
+
         try {
-            return $this->renderer()->excerpt($source, $policy, $locale, $words, $config);
+            if (_wp_texy_syntax_cache_usable()) {
+                $fingerprint = $this->cache->fingerprint(
+                    $source,
+                    $policy,
+                    $locale,
+                    $config,
+                    _wp_texy_syntax_fingerprint(),
+                    'excerpt:' . $words,
+                );
+                $cached = $this->cacheGet($postId, $fingerprint);
+
+                if ($cached !== null) {
+                    return $cached;
+                }
+            }
+
+            $html = $this->renderer()->excerpt($source, $policy, $locale, $words, $config);
         } catch (Throwable $error) {
             $this->logRenderError($error);
 
             // Výpis nikdy nevypisuje celý zdroj, ani při chybě.
             return Renderer::excerptFallback($source, $words);
         }
+
+        if ($fingerprint !== null) {
+            $this->cachePut($postId, $fingerprint, $html);
+        }
+
+        return $html;
     }
 
     /**

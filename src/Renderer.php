@@ -29,6 +29,16 @@ final class Renderer
     /** Výchozí délka textového výpisu ve slovech. */
     public const EXCERPT_WORDS = 55;
 
+    /**
+     * Kolik bajtů zdroje se pro excerpt nejvýše renderuje.
+     *
+     * Excerpt potřebuje jen začátek textu; render celého zdroje (až
+     * 160 KiB) při každém archivu je zbytečná a zneužitelná práce.
+     * U příspěvku, jehož viditelný text začíná až za tímto limitem
+     * (dlouhý skrytý blok, kód), může být výpis kratší nebo prázdný.
+     */
+    public const EXCERPT_SOURCE_LENGTH = 8192;
+
     /** @var list<string>|null */
     private static ?array $builtinSyntaxes = null;
 
@@ -87,7 +97,12 @@ final class Renderer
         int $words = self::EXCERPT_WORDS,
         ?RenderConfig $config = null,
     ): string {
-        $text = $this->renderText($source, $policy, $locale, $config);
+        $text = $this->renderText(
+            self::truncateSource($source, self::EXCERPT_SOURCE_LENGTH),
+            $policy,
+            $locale,
+            $config,
+        );
         $collapsed = preg_replace('/\s+/u', ' ', $text);
         $text = self::limitWords(trim($collapsed ?? $text), $words);
 
@@ -96,10 +111,16 @@ final class Renderer
 
     /**
      * Bezpečný náhradní výstup: zdroj se zobrazí jako text, nikdy jako HTML.
+     *
+     * Skryté `/--comment` bloky se z výpisu odstraní: při úspěšném
+     * renderu je návštěvník nevidí, takže je nesmí vidět ani při chybě
+     * (typicky zdroj nad limit).
      */
     public static function fallback(string $source): string
     {
-        return '<pre class="wp-texy-fallback">' . self::escape($source) . '</pre>';
+        return '<pre class="wp-texy-fallback">'
+            . self::escape(self::stripDelimitedComments($source))
+            . '</pre>';
     }
 
     /**
@@ -112,7 +133,9 @@ final class Renderer
     {
         // Oříznutí před zpracováním drží náklady i u patologicky dlouhého zdroje;
         // případný rozbitý UTF-8 znak na hranici nahradí ENT_SUBSTITUTE.
-        $head = substr($source, 0, 16384);
+        // Skryté comment bloky se odstraňují až po oříznutí: neuzavřený
+        // blok na hranici se zahodí celý, takže nic z něj neunikne.
+        $head = self::stripDelimitedComments(substr($source, 0, 16384));
         $collapsed = preg_replace('/\s+/u', ' ', $head);
         $text = self::limitWords(trim($collapsed ?? $head), $words);
 
@@ -177,6 +200,79 @@ final class Renderer
         }
 
         return self::DEFAULT_LOCALE;
+    }
+
+    /**
+     * Ořízne zdroj na nejvýše $length bajtů, přednostně na hranici řádku,
+     * aby se nerozbil UTF-8 znak ani řádková syntaxe uprostřed.
+     */
+    private static function truncateSource(string $source, int $length): string
+    {
+        if (strlen($source) <= $length) {
+            return $source;
+        }
+
+        $head = substr($source, 0, $length);
+        $newline = strrpos($head, "\n");
+
+        if ($newline !== false && $newline >= intdiv($length, 2)) {
+            return substr($head, 0, $newline);
+        }
+
+        // Bez použitelné hranice řádku aspoň odstraň případný rozbitý
+        // UTF-8 znak na konci, jinak by Texy vstup odmítla celý.
+        while ($head !== '' && (ord($head[strlen($head) - 1]) & 0xC0) === 0x80) {
+            $head = substr($head, 0, -1);
+        }
+
+        if ($head !== '' && ord($head[strlen($head) - 1]) >= 0xC0) {
+            $head = substr($head, 0, -1);
+        }
+
+        return $head;
+    }
+
+    /**
+     * Odstraní `/--comment` bloky včetně vnořených delimited bloků.
+     *
+     * Řádkový skener drží hloubku vnoření: uvnitř comment bloku může být
+     * další `/--code` a jeho `\--` comment neukončuje. Neuzavřený blok
+     * se zahodí až do konce vstupu, stejně jako ho Texy nevykreslí.
+     */
+    private static function stripDelimitedComments(string $source): string
+    {
+        if (!str_contains($source, '/--')) {
+            return $source;
+        }
+
+        $lines = preg_split('/(?<=\n)/', $source);
+
+        if (!is_array($lines)) {
+            return $source;
+        }
+
+        $kept = [];
+        $depth = 0;
+
+        foreach ($lines as $line) {
+            if ($depth === 0) {
+                if (preg_match('~^/--+[\t ]*comment(?:[\t ]|$)~i', $line) === 1) {
+                    $depth = 1;
+                    continue;
+                }
+
+                $kept[] = $line;
+                continue;
+            }
+
+            if (preg_match('~^/--~', $line) === 1) {
+                $depth++;
+            } elseif (preg_match('~^\\\\--~', $line) === 1) {
+                $depth--;
+            }
+        }
+
+        return implode('', $kept);
     }
 
     private static function limitWords(string $text, int $words): string

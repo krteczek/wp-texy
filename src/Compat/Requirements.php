@@ -96,7 +96,11 @@ final class Requirements
      * WordPress vypsal jako surové HTML (stored XSS). Dokud je plugin
      * aktivní, i při nesplněných požadavcích proto registrujeme minimální
      * sanitizér: obsah příspěvků s příznakem `_wp_texy = 1` projde
-     * standardním post KSES, excerpt stejně. Zbytek pluginu se nenačítá.
+     * standardním post KSES, excerpt stejně. Jsou-li v nastavení
+     * zapnuté Texy komentáře nebo popisy termínů, escapuje se i jejich
+     * HTML (v normálním režimu je guest profil escapuje také; bez
+     * pluginu by komentář uživatele s `unfiltered_html` prošel jako
+     * surové HTML). Zbytek pluginu se nenačítá.
      *
      * Deaktivaci pluginu tím ošetřit nelze; ta je zdokumentovaná
      * jako bezpečnostní riziko v readme.
@@ -107,6 +111,10 @@ final class Requirements
         add_filter('the_content_feed', array(__CLASS__, 'emergencyContent'), 5);
         add_filter('get_the_excerpt', array(__CLASS__, 'emergencyExcerpt'), 9, 2);
         add_filter('the_excerpt_rss', array(__CLASS__, 'emergencyExcerpt'), 9);
+        // Stejné priority jako v normálním režimu: před make_clickable
+        // a wpautop, které by jinak pracovaly nad surovým zdrojem.
+        add_filter('comment_text', array(__CLASS__, 'emergencyComment'), 8);
+        add_filter('term_description', array(__CLASS__, 'emergencyTermDescription'), 9);
     }
 
     /**
@@ -136,6 +144,85 @@ final class Requirements
         }
 
         return self::emergencySanitize($excerpt, $post);
+    }
+
+    /**
+     * Escapuje HTML komentáře, jsou-li Texy komentáře zapnuté.
+     *
+     * @param string $commentText
+     * @return string
+     */
+    public static function emergencyComment($commentText)
+    {
+        return self::emergencyGuestContent($commentText, 'comments');
+    }
+
+    /**
+     * Escapuje HTML popisu termínu, jsou-li Texy popisy zapnuté.
+     *
+     * @param string $description
+     * @return string
+     */
+    public static function emergencyTermDescription($description)
+    {
+        return self::emergencyGuestContent($description, 'terms');
+    }
+
+    /**
+     * Guest obsah (komentáře, termíny) se v normálním režimu renderuje
+     * guest profilem, který surové HTML escapuje. Nouzově proto stačí
+     * escapovat; Texy syntaxe se ukáže jako zdroj. Bez zapnutého
+     * nastavení se obsah nechává být — pak platí běžné chování
+     * WordPressu, ne Texy.
+     *
+     * @param mixed $content
+     * @param string $setting
+     * @return string
+     */
+    private static function emergencyGuestContent($content, $setting)
+    {
+        if (!is_string($content) || $content === '' || !self::settingEnabled($setting)) {
+            return is_string($content) ? $content : '';
+        }
+
+        return htmlspecialchars($content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    /**
+     * Čte nastavení přímo z option; Settings třída nemusí být načtená.
+     * Uložené hodnoty prošly sanitizací na bool, ručně zapsané tvary
+     * se berou stejně jako v Settings::toBool().
+     *
+     * @param string $key
+     * @return bool
+     */
+    private static function settingEnabled($key)
+    {
+        if (!function_exists('get_option')) {
+            return false;
+        }
+
+        $settings = get_option('wp_texy_settings', array());
+
+        if (!is_array($settings) || !array_key_exists($key, $settings)) {
+            return false;
+        }
+
+        $value = $settings[$key];
+
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_int($value) || is_float($value)) {
+            return $value !== 0;
+        }
+
+        if (is_string($value)) {
+            return !in_array(strtolower(trim($value)), array('', '0', 'false', 'no', 'off'), true);
+        }
+
+        return false;
     }
 
     /**

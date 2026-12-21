@@ -101,6 +101,26 @@ final class PluginOtherContentTest extends TestCase
     }
 
     #[Test]
+    public function tooLongGuestContentIsNotRendered(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true, 'terms' => true];
+
+        // Patologický komentář se nerenderuje při každém zobrazení;
+        // vypíše se escapovaný jako text.
+        $source = str_repeat('**a** .{x} ', 2000);
+
+        self::assertGreaterThan(Plugin::MAX_GUEST_SOURCE_LENGTH, strlen($source));
+
+        $comment = $this->plugin->filterComment($source);
+        $term = $this->plugin->filterTermDescription($source, 5, 'category');
+
+        self::assertStringContainsString('wp-texy-fallback', $comment);
+        self::assertStringNotContainsString('<strong>', $comment);
+        self::assertStringContainsString('wp-texy-fallback', $term);
+        self::assertStringNotContainsString('<strong>', $term);
+    }
+
+    #[Test]
     public function termDescriptionsAreRenderedWhenEnabled(): void
     {
         \WpTexyStubs::$options[Settings::OPTION] = ['terms' => true];
@@ -121,6 +141,30 @@ final class PluginOtherContentTest extends TestCase
         self::assertStringStartsWith('<p class="wp-texy-excerpt">', $html);
         self::assertStringContainsString('ahoj', $html);
         self::assertStringNotContainsString('**', $html);
+    }
+
+    #[Test]
+    public function excerptIsCachedPerPost(): void
+    {
+        $post = $this->texyPost();
+        $post->post_excerpt = '**ahoj** svete';
+
+        $renders = 0;
+        add_filter('wp_texy_syntaxes', static function (array $registrars) use (&$renders): array {
+            $registrars[] = static function () use (&$renders): void {
+                $renders++;
+            };
+
+            return $registrars;
+        });
+        add_filter('wp_texy_syntaxes_fingerprint', static fn (): string => 'v1');
+
+        $first = $this->plugin->filterExcerptRss('fallback');
+        $second = $this->plugin->filterExcerptRss('fallback');
+
+        self::assertSame($first, $second);
+        // Druhý výpis jde z cache slotu, Texy se znovu nespouští.
+        self::assertSame(1, $renders);
     }
 
     #[Test]
