@@ -28,6 +28,9 @@ final class Policy
 
     public const IMAGE_SCHEMES = '~https?:~A';
 
+    /** Scheme pattern allowing no scheme at all (relative URLs still pass in Texy). */
+    private const NO_SCHEMES = '~(?!)~A';
+
     /** @var list<string>|null */
     private static ?array $builtinSyntaxes = null;
 
@@ -178,9 +181,11 @@ final class Policy
      * Is this policy equally or more restrictive than $other?
      *
      * Used to validate the `wp_texy_policy` filter and stored snapshots:
-     * they may only narrow a policy, never widen it. URL patterns must stay
-     * the same, because their relative breadth cannot be compared reliably.
-     * Links without nofollow are not more restrictive than links with it.
+     * they may only narrow a policy, never widen it. URL scheme patterns
+     * are compared as scheme sets (see parseSchemes()); a pattern that
+     * cannot be parsed that way is a subset only of itself, never of a
+     * different pattern. Links without nofollow are not more restrictive
+     * than links with it.
      *
      * @param list<string>|null $builtinSyntaxes Built-in Texy syntaxes; the
      *        `*` wildcard may cover them, custom syntaxes must be explicit
@@ -238,8 +243,8 @@ final class Policy
             return false;
         }
 
-        return $this->linkSchemes === $other->linkSchemes
-            && $this->imageSchemes === $other->imageSchemes;
+        return self::schemesAreSubsetOf($this->linkSchemes, $other->linkSchemes)
+            && self::schemesAreSubsetOf($this->imageSchemes, $other->imageSchemes);
     }
 
     /**
@@ -250,8 +255,10 @@ final class Policy
      * Unlike a mere subset comparison, the intersection never falls
      * back to the wider policy when two policies are incomparable.
      *
-     * URL schemes are taken from this policy (the caller passes the author's
-     * policy first); nofollow applies when either policy requires it.
+     * URL schemes are intersected as scheme sets too, so an author saving
+     * a trusted post does not keep the trusted-only `ftp` scheme; a scheme
+     * pattern that cannot be parsed into a set fails closed to no schemes
+     * at all. Nofollow applies when either policy requires it.
      */
     public function intersect(self $other): self
     {
@@ -266,8 +273,8 @@ final class Policy
             $tags,
             $classes,
             $styles,
-            $this->linkSchemes,
-            $this->imageSchemes,
+            self::intersectSchemes($this->linkSchemes, $other->linkSchemes),
+            self::intersectSchemes($this->imageSchemes, $other->imageSchemes),
             max($this->version, $other->version),
             $this->linkNoFollow || $other->linkNoFollow,
         );
@@ -407,6 +414,125 @@ final class Policy
         $common = array_values(array_intersect($a, $b));
 
         return $common === [] ? false : $common;
+    }
+
+    /**
+     * Parses a URL scheme pattern into the set of schemes it allows.
+     *
+     * Only the strict shape the profiles and filters use is accepted:
+     * `~scheme:|scheme?:~A`, where `scheme?:` means the last letter is
+     * optional (`https?:` allows both `http` and `https`). Anything else
+     * — character classes, groups, escapes, other delimiters or
+     * modifiers, uppercase — returns null: such a pattern cannot be
+     * proven to allow only the listed schemes.
+     *
+     * @return array<string, true>|null
+     */
+    private static function parseSchemes(string $pattern): ?array
+    {
+        if (preg_match('/\A~(.+)~A\z/s', $pattern, $matches) !== 1) {
+            return null;
+        }
+
+        $schemes = [];
+
+        foreach (explode('|', $matches[1]) as $alternative) {
+            if (preg_match('/\A([a-z][a-z0-9+.\-]*)(\?)?\:\z/', $alternative, $parts) !== 1) {
+                return null;
+            }
+
+            $schemes[$parts[1]] = true;
+
+            if (($parts[2] ?? '') === '?') {
+                if (strlen($parts[1]) < 2) {
+                    // A single optional letter would also allow a bare ':'.
+                    return null;
+                }
+
+                // The optional last letter: https? also allows http.
+                $schemes[substr($parts[1], 0, -1)] = true;
+            }
+        }
+
+        return $schemes;
+    }
+
+    /**
+     * Builds the canonical scheme pattern for a scheme set.
+     *
+     * Deterministic regardless of input order, and the built-in profile
+     * patterns round-trip unchanged (`https?:` first, then `mailto`,
+     * `ftp`, the rest alphabetically), so fingerprints stay stable.
+     *
+     * @param array<string, true> $schemes
+     */
+    private static function buildSchemes(array $schemes): string
+    {
+        if ($schemes === []) {
+            return self::NO_SCHEMES;
+        }
+
+        $alternatives = [];
+
+        if (isset($schemes['http'], $schemes['https'])) {
+            $alternatives[] = 'https?:';
+            unset($schemes['http'], $schemes['https']);
+        }
+
+        $rank = ['http' => 0, 'https' => 1, 'mailto' => 2, 'ftp' => 3];
+        $rest = array_keys($schemes);
+        usort(
+            $rest,
+            static fn (string $a, string $b): int => [$rank[$a] ?? 4, $a] <=> [$rank[$b] ?? 4, $b],
+        );
+
+        foreach ($rest as $scheme) {
+            $alternatives[] = $scheme . ':';
+        }
+
+        return '~' . implode('|', $alternatives) . '~A';
+    }
+
+    /**
+     * Intersection of two scheme patterns. An unparseable pattern on
+     * either side fails closed to no schemes: what it allows cannot be
+     * proven, so nothing may pass on its account.
+     */
+    private static function intersectSchemes(string $a, string $b): string
+    {
+        $schemesA = self::parseSchemes($a);
+        $schemesB = self::parseSchemes($b);
+
+        if ($schemesA === null || $schemesB === null) {
+            return self::NO_SCHEMES;
+        }
+
+        return self::buildSchemes(array_intersect_key($schemesA, $schemesB));
+    }
+
+    /**
+     * Is every scheme the candidate allows also allowed by the base?
+     *
+     * Identical patterns are trivially a subset (reflexivity); otherwise
+     * both must parse into scheme sets and the candidate set must fit
+     * into the base set. A foreign pattern is never a subset of a
+     * different one, so a filter cannot smuggle schemes past validation
+     * with a pattern this comparison does not understand.
+     */
+    private static function schemesAreSubsetOf(string $candidate, string $base): bool
+    {
+        if ($candidate === $base) {
+            return true;
+        }
+
+        $candidateSchemes = self::parseSchemes($candidate);
+        $baseSchemes = self::parseSchemes($base);
+
+        if ($candidateSchemes === null || $baseSchemes === null) {
+            return false;
+        }
+
+        return array_diff_key($candidateSchemes, $baseSchemes) === [];
     }
 
     /**

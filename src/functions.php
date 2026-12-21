@@ -92,7 +92,8 @@ if (!function_exists('_wp_texy_resolve_snapshot')) {
             $candidate = $candidate->intersect(Profiles::forProfile($stored->id, $context));
         }
 
-        // The intersection took the URL schemes from the first policy; the author's current ones apply.
+        // URL schemes and nofollow are never taken from the snapshot;
+        // the author's current ones apply.
         return $candidate->withLinkPolicyOf($current);
     }
 }

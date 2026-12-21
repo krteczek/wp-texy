@@ -119,6 +119,7 @@ For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it
 
 = Unreleased =
 * Added: `wp_texy_effective_policy( $post_id, $saver_id )` returns the intersection of the post policy and the saver's policy for editor previews, so a `wp_texy_policy` filter narrowing by `saver_id` applies in the preview exactly as on save.
+* Security: policy intersection now intersects URL schemes too, so an author saving or previewing a trusted post no longer keeps the trusted-only `ftp` scheme; a filter may genuinely narrow the scheme list, and an unparseable scheme pattern fails closed to no schemes.
 * Changed: after activation Texy runs for the site owner's own content by default — post types `post` and `page`, category/tag descriptions, typography and hyphenation; comments stay opt-in (off by default). Every feature can be switched separately in settings, and the Plugins screen links to the settings page.
 * Changed: user-facing strings are English in the source with a bundled Czech translation (settings, meta box, WP-CLI, startup notices), so the plugin can be translated on WordPress.org; Czech remains available out of the box; code comments are English as well.
 * Added: the `guest` profile includes code blocks (`FencedCode`, `Delimited` + `DelimitedCode`, `DelimitedPre`), so visitors can post escaped PHP/JavaScript/HTML examples in comments once comments are enabled; raw HTML stays forbidden for guests. Profile definition version bumped to 4.

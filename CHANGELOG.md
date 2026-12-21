@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Policy intersection now intersects URL schemes as well: an author saving or previewing a trusted post no longer keeps the trusted-only `ftp` scheme. A `wp_texy_policy` filter may genuinely narrow the scheme list; a scheme pattern that cannot be parsed into a scheme list fails closed to no schemes in an intersection and cannot narrow a policy through the filter.
 - Default settings now run Texy for the site owner's own content after activation: post types `post` and `page` (was `post` only) and term descriptions on (was off); typography and hyphenation stay on. Comments remain opt-in and off by default, because they are visitor content. Every feature stays separately switchable on the settings page, and the Plugins screen now links to it (`plugin_action_links`).
 - The `guest` profile includes code blocks (`FencedCode`, `Delimited`, `DelimitedCode`, `DelimitedPre`), so visitors can post escaped code examples in comments once the owner enables Texy comments; raw HTML stays forbidden for guests and `/--html` does not pass. `Profiles::VERSION` bumped from 3 to 4.
 

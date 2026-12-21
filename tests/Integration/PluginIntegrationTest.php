@@ -6,8 +6,11 @@ namespace WpTexy\Tests\Integration;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WpTexy\Cache;
 use WpTexy\Compat\Requirements;
 use WpTexy\Plugin;
+use WpTexy\Policy;
+use WpTexy\PolicyStore;
 use WpTexy\Profiles;
 
 /**
@@ -103,8 +106,52 @@ final class PluginIntegrationTest extends TestCase
     public function pluginApiIsAvailable(): void
     {
         self::assertTrue(function_exists('wp_texy_policy'));
+        self::assertTrue(function_exists('wp_texy_effective_policy'));
         self::assertTrue(function_exists('wp_texy_render'));
         self::assertTrue(function_exists('wp_texy_config'));
+
+        $postId = $this->createPost('**ahoj**');
+        $policy = wp_texy_effective_policy($postId, get_current_user_id());
+
+        self::assertInstanceOf(Policy::class, $policy);
+        self::assertTrue($policy->syntaxEnabled('phrase/strong'));
+    }
+
+    #[Test]
+    public function throwingPolicyFilterOnSaveStoresStrictestSnapshotAndDropsCache(): void
+    {
+        $postId = $this->createPost('Puvodni text.');
+        Plugin::instance()->ensurePolicyOnSave($postId);
+
+        // Cache je nahřátá, snapshot existuje; uložení se změnou obsahu
+        // a házejícím filtrem nesmí nechat v platnosti ani jedno.
+        self::assertNotSame('', get_post_meta($postId, Cache::HTML_META, true));
+
+        $throwingFilter = static function (Policy $policy, array $context): Policy {
+            if (isset($context['saver_id'])) {
+                throw new \RuntimeException('boom');
+            }
+
+            return $policy;
+        };
+        add_filter('wp_texy_policy', $throwingFilter, 10, 2);
+
+        try {
+            wp_update_post([
+                'ID' => $postId,
+                'post_content' => wp_slash('Zmeneny **text**.'),
+            ]);
+        } finally {
+            remove_filter('wp_texy_policy', $throwingFilter, 10);
+        }
+
+        $snapshot = PolicyStore::forPost($postId);
+
+        self::assertInstanceOf(Policy::class, $snapshot);
+        self::assertSame(Profiles::GUEST, $snapshot->id);
+        self::assertSame([], $snapshot->allowedSyntax);
+        self::assertFalse($snapshot->allowedTags);
+        self::assertSame('', get_post_meta($postId, Cache::HTML_META, true));
     }
 
     #[Test]

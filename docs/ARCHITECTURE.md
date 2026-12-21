@@ -105,7 +105,8 @@ Pro překlad WordPress pravidel se používá `wp_kses_allowed_html()` a `WpToTe
 - odkazy: `http`, `https`, `mailto`; trusted navíc `ftp`;
 - obrázky: `http`, `https`;
 - relativní URL bez schématu jsou povolené;
-- `javascript:` a další nebezpečná schémata jsou odmítnuta vždy, i pro trusted profil.
+- `javascript:` a další nebezpečná schémata jsou odmítnuta vždy, i pro trusted profil;
+- průnik politik protíná i schémata (jako množiny schémat), takže author ukládající trusted příspěvek nedostane `ftp`, které sám nemá; vzor schémat, který nejde rozparsovat na seznam schémat (`~schéma:|schéma?:~A`), v průniku fail closed nepustí žádné schéma a filtr `wp_texy_policy` jím politiku zúžit nemůže, zatímco skutečné zúžení seznamu schémat filtrem projde.
 
 ### 4.4 Safe Mode
 

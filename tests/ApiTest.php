@@ -167,6 +167,31 @@ final class ApiTest extends TestCase
     }
 
     #[Test]
+    public function policyFilterCanNarrowUrlSchemes(): void
+    {
+        // Trusted autor má navíc ftp; filtr ho odebere a zúžení musí projít
+        // validací podmnožiny, ne být odmítnuto jako rozšíření.
+        add_filter('wp_texy_policy', static function (Policy $policy): Policy {
+            return new Policy(
+                $policy->id,
+                $policy->allowedSyntax,
+                $policy->allowedTags,
+                $policy->allowedClasses,
+                $policy->allowedStyles,
+                linkSchemes: Policy::LINK_SCHEMES,
+                imageSchemes: $policy->imageSchemes,
+                version: $policy->version,
+                linkNoFollow: $policy->linkNoFollow,
+            );
+        });
+
+        $policy = \wp_texy_policy(['author_id' => 2]);
+
+        self::assertSame(Profiles::TRUSTED, $policy->id);
+        self::assertSame(Policy::LINK_SCHEMES, $policy->linkSchemes);
+    }
+
+    #[Test]
     public function policyFilterCannotBroaden(): void
     {
         add_filter('wp_texy_policy', static function (): Policy {

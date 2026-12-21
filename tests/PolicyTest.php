@@ -99,10 +99,35 @@ final class PolicyTest extends TestCase
     }
 
     #[Test]
-    public function changedUrlSchemesAreNotSubset(): void
+    public function narrowedUrlSchemesAreSubset(): void
     {
+        // A filter dropping mailto really narrows the policy and must pass.
         $base = new Policy('author', ['table' => true], false);
         $candidate = new Policy('author', ['table' => true], false, linkSchemes: '~https?:~A');
+
+        self::assertTrue($candidate->isSubsetOf($base));
+        self::assertFalse($base->isSubsetOf($candidate));
+    }
+
+    #[Test]
+    public function broadenedUrlSchemesAreNotSubset(): void
+    {
+        $base = new Policy('author', ['table' => true], false);
+        $candidate = new Policy(
+            'author',
+            ['table' => true],
+            false,
+            linkSchemes: '~https?:|mailto:|ftp:~A',
+        );
+
+        self::assertFalse($candidate->isSubsetOf($base));
+    }
+
+    #[Test]
+    public function foreignUrlSchemePatternIsNotSubset(): void
+    {
+        $base = new Policy('author', ['table' => true], false);
+        $candidate = new Policy('author', ['table' => true], false, linkSchemes: '~.~A');
 
         self::assertFalse($candidate->isSubsetOf($base));
     }
@@ -273,6 +298,60 @@ final class PolicyTest extends TestCase
         self::assertTrue($result->syntaxEnabled('table'));
         self::assertFalse($result->syntaxEnabled('script'));
         self::assertFalse($result->syntaxEnabled('html/comment'));
+    }
+
+    #[Test]
+    public function intersectDropsTrustedOnlyFtpSchemeSymmetrically(): void
+    {
+        $trusted = new Policy(
+            'trusted',
+            ['*' => true],
+            true,
+            true,
+            true,
+            linkSchemes: '~https?:|mailto:|ftp:~A',
+            linkNoFollow: false,
+        );
+        $author = new Policy('author', ['table' => true], ['p' => true]);
+
+        // An author saving a trusted post must not keep ftp, either way round.
+        self::assertSame(Policy::LINK_SCHEMES, $trusted->intersect($author)->linkSchemes);
+        self::assertSame(Policy::LINK_SCHEMES, $author->intersect($trusted)->linkSchemes);
+        self::assertSame(Policy::IMAGE_SCHEMES, $trusted->intersect($author)->imageSchemes);
+    }
+
+    #[Test]
+    public function intersectKeepsSchemesBothAllow(): void
+    {
+        $trusted = new Policy(
+            'trusted',
+            ['*' => true],
+            true,
+            linkSchemes: '~https?:|mailto:|ftp:~A',
+            linkNoFollow: false,
+        );
+
+        // The built-in patterns round-trip unchanged, fingerprints stay stable.
+        self::assertSame('~https?:|mailto:|ftp:~A', $trusted->intersect($trusted)->linkSchemes);
+
+        $author = new Policy('author', ['table' => true], false);
+        self::assertSame(Policy::LINK_SCHEMES, $author->intersect($author)->linkSchemes);
+
+        $httpsOnly = new Policy('author', ['table' => true], false, linkSchemes: '~https:~A');
+        self::assertSame('~https:~A', $author->intersect($httpsOnly)->linkSchemes);
+        self::assertSame('~https:~A', $httpsOnly->intersect($author)->linkSchemes);
+    }
+
+    #[Test]
+    public function intersectWithForeignSchemePatternFailsClosed(): void
+    {
+        $author = new Policy('author', ['table' => true], false);
+        $foreign = new Policy('author', ['table' => true], false, linkSchemes: '~.~A');
+
+        // What a foreign pattern allows cannot be proven, so no scheme passes.
+        self::assertSame('~(?!)~A', $author->intersect($foreign)->linkSchemes);
+        self::assertSame('~(?!)~A', $foreign->intersect($author)->linkSchemes);
+        self::assertSame('~(?!)~A', $foreign->intersect($foreign)->linkSchemes);
     }
 
     #[Test]
