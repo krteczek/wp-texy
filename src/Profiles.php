@@ -8,14 +8,15 @@ use LogicException;
 use Texy\Syntax;
 
 /**
- * Převádí identitu autora na bezpečnostní politiku.
+ * Translates the author's identity into a security policy.
  *
- * Zdroj pravdy je WordPress: capability autora rozhoduje o profilu
- * a `wp_kses_allowed_html()` o povoleném HTML. Co WordPress nezná,
- * je mapování capability → Texy syntaxe; to je konstanta SYNTAX níže
- * a výchozí hodnoty se v budoucnu přesunou do nastavení (D12).
+ * WordPress is the source of truth: the author's capabilities decide the
+ * profile and `wp_kses_allowed_html()` decides the allowed HTML. What
+ * WordPress does not know is the capability → Texy syntax mapping; that
+ * is the SYNTAX constant below, and the defaults will move to the
+ * settings in the future (D12).
  *
- * Profily se odvozují od autora obsahu, nikdy od návštěvníka.
+ * Profiles are derived from the content author, never from the visitor.
  */
 final class Profiles
 {
@@ -25,19 +26,20 @@ final class Profiles
 
     public const TRUSTED = 'trusted';
 
-    /** Verze definice profilů. Změna profilů = nová verze. */
-    public const VERSION = 3;
+    /** Profile definition version. Changing the profiles = a new version. */
+    public const VERSION = 4;
 
     /**
-     * Výchozí mapa Texy syntaxí per profil.
+     * Default map of Texy syntaxes per profile.
      *
-     * Klíč '*' znamená „všechny vestavěné syntaxe enginu"; výslovně uvedená
-     * syntaxe tuto hodnotu přebije (proto trusted vypíná `script`). Vlastní
-     * syntaxe musí být v grantu uvedená konkrétně, nestačí wildcard.
+     * The '*' key means "all built-in engine syntaxes"; an explicitly
+     * listed syntax overrides this value (which is why trusted disables
+     * `script`). A custom syntax must be listed specifically in the grant;
+     * the wildcard is not enough.
      *
-     * Profil AUTHOR záměrně nemá HtmlComment: bezpečný režim Texy HTML
-     * komentáře vypíná, protože se vypisují bez escapování a prohlížeče
-     * je ukončují i sekvencí `--!>`.
+     * The AUTHOR profile deliberately has no HtmlComment: Texy's safe mode
+     * disables HTML comments because they are output without escaping and
+     * browsers also terminate them with the `--!>` sequence.
      *
      * @var array<string, array<string, bool>>
      */
@@ -56,9 +58,16 @@ final class Profiles
             Syntax::ListDecimal => true,
             Syntax::HtmlEntity => true,
             Syntax::EscapedAsterisk => true,
+
+            // code samples: Texy escapes them, raw HTML stays disallowed;
+            // Delimited must be enabled, otherwise DelimitedCode does not work
+            Syntax::FencedCode => true,
+            Syntax::Delimited => true,
+            Syntax::DelimitedCode => true,
+            Syntax::DelimitedPre => true,
         ],
         self::AUTHOR => [
-            // základní formátování
+            // basic formatting
             Syntax::Strong => true,
             Syntax::StrongEmphasis => true,
             Syntax::Emphasis => true,
@@ -73,7 +82,7 @@ final class Profiles
             Syntax::HtmlEntity => true,
             Syntax::EscapedAsterisk => true,
 
-            // další formátování
+            // more formatting
             Syntax::Inserted => true,
             Syntax::Deleted => true,
             Syntax::Superscript => true,
@@ -83,7 +92,7 @@ final class Profiles
             Syntax::AbbreviationQuotes => true,
             Syntax::Abbreviation => true,
 
-            // odkazy a obrázky
+            // links and images
             Syntax::QuickLink => true,
             Syntax::WikiLink => true,
             Syntax::LinkDefinition => true,
@@ -91,7 +100,7 @@ final class Profiles
             Syntax::ImageDefinition => true,
             Syntax::Figure => true,
 
-            // bloky
+            // blocks
             Syntax::HeadingSurrounded => true,
             Syntax::HeadingUnderlined => true,
             Syntax::HorizontalRule => true,
@@ -103,34 +112,34 @@ final class Profiles
             Syntax::DelimitedCode => true,
             Syntax::DelimitedComment => true,
 
-            // seznamy
+            // lists
             Syntax::ListRoman => true,
             Syntax::ListAlpha => true,
             Syntax::DefinitionList => true,
 
-            // surové HTML — povolí ho až HtmlPolicy podle KSES
+            // raw HTML — only HtmlPolicy allows it, according to KSES
             Syntax::HtmlTag => true,
         ],
         self::TRUSTED => [
             '*' => true,
-            // direktivy spouštějí closures; bez registrovaného handleru nemají co dělat
+            // directives invoke closures; without a registered handler they have nothing to do
             Syntax::Directive => false,
         ],
     ];
 
-    /** Tolerance pro autora: bez `unfiltered_html` platí KSES, ale jen pro HTML. */
+    /** Tolerance for the author: without `unfiltered_html` KSES applies, but only to HTML. */
     public static function forUser(?int $userId = null, string $context = 'post'): Policy
     {
         return self::forProfile(self::profileId($userId ?? 0), $context);
     }
 
     /**
-     * Aktuální definice profilu podle jeho id.
+     * Current profile definition by its id.
      *
-     * Slouží jako strop uloženého snapshotu: snapshot profilu `author`
-     * nesmí povolit víc, než dnes povoluje definice profilu `author`,
-     * ani když byl mezitím autor povýšen na `trusted`. Neznámé id
-     * spadne na nejpřísnější profil (fail closed).
+     * Serves as the ceiling for a stored snapshot: an `author` profile
+     * snapshot must not allow more than today's `author` profile definition
+     * allows, even if the author has meanwhile been promoted to `trusted`.
+     * An unknown id falls back to the strictest profile (fail closed).
      */
     public static function forProfile(string $profile, string $context = 'post'): Policy
     {
@@ -162,8 +171,8 @@ final class Profiles
     }
 
     /**
-     * Mapa syntaxí s možností rozšíření filtrem `wp_texy_grants`.
-     * Neplatné položky se zahazují; prázdný výsledek se vrací k výchozímu.
+     * Syntax map, extendable via the `wp_texy_grants` filter.
+     * Invalid entries are discarded; an empty result falls back to the default.
      *
      * @return array<string, array<string, bool>>
      */
@@ -176,11 +185,11 @@ final class Profiles
         try {
             $filtered = apply_filters('wp_texy_grants', self::SYNTAX);
         } catch (\Throwable $error) {
-            // Házející filtr nesmí shodit výstup; platí vestavěné profily,
-            // nikdy nic širšího, než definuje kód pluginu.
+            // A throwing filter must not break the output; the built-in
+            // profiles apply, never anything broader than the plugin code defines.
             if (defined('WP_DEBUG') && WP_DEBUG) {
                 error_log(sprintf(
-                    'WP Texy!: filtr wp_texy_grants selhal (%s): %s',
+                    'WP Texy!: the wp_texy_grants filter failed (%s): %s',
                     $error::class,
                     $error->getMessage(),
                 ));
@@ -214,7 +223,7 @@ final class Profiles
         return $grants === [] ? self::SYNTAX : $grants;
     }
 
-    /** O jaký profil jde? Fail closed: neznámý uživatel = host. */
+    /** Which profile applies? Fail closed: unknown user = guest. */
     private static function profileId(int $userId): string
     {
         if ($userId <= 0) {
@@ -222,7 +231,7 @@ final class Profiles
         }
 
         if (!function_exists('user_can')) {
-            throw new LogicException('WordPress API není dostupné.');
+            throw new LogicException('The WordPress API is not available.');
         }
 
         if (user_can($userId, 'unfiltered_html')) {

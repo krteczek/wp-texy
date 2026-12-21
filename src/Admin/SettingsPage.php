@@ -12,11 +12,11 @@ use WpTexy\Settings;
 defined('ABSPATH') || exit;
 
 /**
- * Administrační stránka nastavení.
+ * Settings admin page.
  *
- * Výchozí hodnoty jsou v kódu; tady se upravují jen odchylky.
- * Vedle uložení jde nastavení obnovit, exportovat, importovat
- * a vyčistit cache.
+ * Default values live in code; only deviations are edited here.
+ * Besides saving, settings can be reset, exported and imported,
+ * and the cache can be cleared.
  */
 final class SettingsPage
 {
@@ -35,6 +35,28 @@ final class SettingsPage
     {
         add_action('admin_menu', [$this, 'addPage']);
         add_action('admin_post_wp_texy_settings', [$this, 'handle']);
+
+        if (defined('WP_TEXY_FILE')) {
+            add_filter('plugin_action_links_' . plugin_basename(WP_TEXY_FILE), [$this, 'actionLinks']);
+        }
+    }
+
+    /**
+     * Settings link in the plugin list, so the owner can actually
+     * find the opt-in toggles (such as comments).
+     *
+     * @param array<string, string> $links
+     * @return array<string, string>
+     */
+    public function actionLinks(array $links): array
+    {
+        $settings = sprintf(
+            '<a href="%s">%s</a>',
+            esc_url(admin_url('options-general.php?page=' . self::PAGE)),
+            esc_html__('Settings', 'wp-texy'),
+        );
+
+        return ['settings' => $settings] + $links;
     }
 
     public function addPage(): void
@@ -51,7 +73,7 @@ final class SettingsPage
     public function handle(): void
     {
         if (!current_user_can(self::CAPABILITY)) {
-            wp_die(esc_html__('Nemáte oprávnění měnit nastavení.', 'wp-texy'));
+            wp_die(esc_html__('You do not have permission to change these settings.', 'wp-texy'));
         }
 
         check_admin_referer('wp_texy_settings');
@@ -132,22 +154,23 @@ final class SettingsPage
         echo '<div class="wrap"><h1>' . esc_html__('WP Texy!', 'wp-texy') . '</h1>';
 
         $messages = [
-            'saved' => __('Nastavení uloženo.', 'wp-texy'),
-            'reset' => __('Obnoveno výchozí nastavení.', 'wp-texy'),
-            // Počet doplňuje render() z parametru; bez něj se počet netvrdí.
-            'rebuilt' => __('Cache přebudována.', 'wp-texy'),
-            'imported' => __('Nastavení importováno.', 'wp-texy'),
-            'invalid' => __('Import se nepovedl: není to platný JSON.', 'wp-texy'),
+            'saved' => __('Settings saved.', 'wp-texy'),
+            'reset' => __('Default settings restored.', 'wp-texy'),
+            // render() fills in the count from the parameter; without it, no count is claimed.
+            'rebuilt' => __('Cache rebuilt.', 'wp-texy'),
+            'imported' => __('Settings imported.', 'wp-texy'),
+            'invalid' => __('Import failed: this is not valid JSON.', 'wp-texy'),
         ];
 
         if (isset($messages[$notice])) {
             $message = $messages[$notice];
 
             if ($notice === 'rebuilt' && isset($_GET['wp-texy-count']) && is_string($_GET['wp-texy-count'])) {
+                $count = max(0, (int) $_GET['wp-texy-count']);
                 $message = sprintf(
-                    /* translators: %d: počet příspěvků s přebudovanou cache */
-                    __('Cache přebudována pro %d příspěvků.', 'wp-texy'),
-                    max(0, (int) $_GET['wp-texy-count']),
+                    /* translators: %d: number of posts with a rebuilt cache */
+                    _n('Cache rebuilt for %d post.', 'Cache rebuilt for %d posts.', $count, 'wp-texy'),
+                    $count,
                 );
             }
 
@@ -158,7 +181,7 @@ final class SettingsPage
         echo '<input type="hidden" name="action" value="wp_texy_settings">';
         wp_nonce_field('wp_texy_settings');
 
-        echo '<h2>' . esc_html__('Texy typy obsahu', 'wp-texy') . '</h2><fieldset>';
+        echo '<h2>' . esc_html__('Texy content types', 'wp-texy') . '</h2><fieldset>';
 
         foreach ($postTypes as $type) {
             printf(
@@ -171,23 +194,23 @@ final class SettingsPage
 
         echo '</fieldset>';
 
-        echo '<h2>' . esc_html__('Další obsah', 'wp-texy') . '</h2>';
+        echo '<h2>' . esc_html__('Additional content', 'wp-texy') . '</h2>';
 
         printf(
             '<p><label><input type="checkbox" name="comments" value="1"%s> %s</label></p>',
             $values['comments'] === true ? ' checked="checked"' : '',
-            esc_html__('Zpracovat komentáře jako Texy', 'wp-texy'),
+            esc_html__('Process comments as Texy', 'wp-texy'),
         );
 
         printf(
             '<p><label><input type="checkbox" name="terms" value="1"%s> %s</label></p>',
             $values['terms'] === true ? ' checked="checked"' : '',
-            esc_html__('Zpracovat popisy kategorií a štítků jako Texy', 'wp-texy'),
+            esc_html__('Process category and tag descriptions as Texy', 'wp-texy'),
         );
 
-        echo '<h2>' . esc_html__('Vykreslování', 'wp-texy') . '</h2>';
+        echo '<h2>' . esc_html__('Rendering', 'wp-texy') . '</h2>';
 
-        echo '<p><label>' . esc_html__('Nejvyšší úroveň nadpisu v obsahu', 'wp-texy') . ' ';
+        echo '<p><label>' . esc_html__('Highest heading level in content', 'wp-texy') . ' ';
         echo '<select name="heading_top">';
 
         for ($level = 1; $level <= 6; $level++) {
@@ -203,38 +226,38 @@ final class SettingsPage
         printf(
             '<p><label><input type="checkbox" name="typography" value="1"%s> %s</label></p>',
             $values['typography'] === true ? ' checked="checked"' : '',
-            esc_html__('Typografie (uvozovky, pomlčky)', 'wp-texy'),
+            esc_html__('Typography (quotes, dashes)', 'wp-texy'),
         );
 
         printf(
             '<p><label><input type="checkbox" name="hyphenation" value="1"%s> %s</label></p>',
             $values['hyphenation'] === true ? ' checked="checked"' : '',
-            esc_html__('Dělení dlouhých slov', 'wp-texy'),
+            esc_html__('Hyphenation of long words', 'wp-texy'),
         );
 
         printf(
             '<p><label>%s <input type="number" name="excerpt_words" min="1" max="200" value="%d"></label></p>',
-            esc_html__('Délka textového výpisu (slova)', 'wp-texy'),
+            esc_html__('Excerpt length (words)', 'wp-texy'),
             (int) $values['excerpt_words'],
         );
 
         echo '<p class="submit">';
         echo '<button type="submit" name="wp_texy_action" value="save" class="button button-primary">'
-            . esc_html__('Uložit', 'wp-texy') . '</button> ';
+            . esc_html__('Save', 'wp-texy') . '</button> ';
         echo '<button type="submit" name="wp_texy_action" value="reset" class="button">'
-            . esc_html__('Obnovit výchozí', 'wp-texy') . '</button> ';
+            . esc_html__('Restore defaults', 'wp-texy') . '</button> ';
         echo '<button type="submit" name="wp_texy_action" value="rebuild" class="button">'
-            . esc_html__('Přebudovat cache', 'wp-texy') . '</button>';
+            . esc_html__('Rebuild cache', 'wp-texy') . '</button>';
         echo '</p>';
 
-        echo '<h2>' . esc_html__('Import', 'wp-texy') . '</h2>';
+        echo '<h2>' . esc_html_x('Import', 'heading', 'wp-texy') . '</h2>';
         echo '<p><textarea name="wp_texy_import" rows="6" class="large-text code"></textarea></p>';
         echo '<p><button type="submit" name="wp_texy_action" value="import" class="button">'
-            . esc_html__('Importovat', 'wp-texy') . '</button></p>';
+            . esc_html_x('Import', 'button', 'wp-texy') . '</button></p>';
 
         echo '</form>';
 
-        echo '<h2>' . esc_html__('Export', 'wp-texy') . '</h2>';
+        echo '<h2>' . esc_html_x('Export', 'heading', 'wp-texy') . '</h2>';
         echo '<textarea readonly rows="10" class="large-text code">'
             . esc_textarea($this->settings->export()) . '</textarea>';
         echo '</div>';

@@ -13,7 +13,7 @@ use WpTexy\Settings;
 
 if (!function_exists('_wp_texy_log_error')) {
     /**
-     * Zaloguje chybu jen při zapnutém WP_DEBUG; výstup nikdy neshazuje.
+     * Logs an error only when WP_DEBUG is on; never breaks the output.
      */
     function _wp_texy_log_error(Throwable $error): void
     {
@@ -29,8 +29,8 @@ if (!function_exists('_wp_texy_log_error')) {
 
 if (!function_exists('_wp_texy_fail_closed_policy')) {
     /**
-     * Nejpřísnější politika pro chybové stavy: žádná syntaxe, žádné HTML.
-     * Konstruuje se bez filtrů, aby nemohla selhat stejným způsobem.
+     * The strictest policy for error states: no syntax, no HTML.
+     * Built without filters so it cannot fail the same way.
      */
     function _wp_texy_fail_closed_policy(): Policy
     {
@@ -40,7 +40,7 @@ if (!function_exists('_wp_texy_fail_closed_policy')) {
 
 if (!function_exists('_wp_texy_apply_policy_filter')) {
     /**
-     * Filtr `wp_texy_policy` smí politiku jen zúžit.
+     * The `wp_texy_policy` filter may only narrow the policy.
      *
      * @param array<string, mixed> $context
      */
@@ -57,7 +57,7 @@ if (!function_exists('_wp_texy_apply_policy_filter')) {
         }
 
         if ($filtered !== $policy && defined('WP_DEBUG') && WP_DEBUG) {
-            error_log('WP Texy!: filtr wp_texy_policy se pokusil politiku rozšířit; vrácena původní politika.');
+            error_log('WP Texy!: the wp_texy_policy filter tried to broaden the policy; the original policy was returned.');
         }
 
         return $policy;
@@ -66,17 +66,19 @@ if (!function_exists('_wp_texy_apply_policy_filter')) {
 
 if (!function_exists('_wp_texy_resolve_snapshot')) {
     /**
-     * Rozhodne, jestli se použije snapshot politiky uložený u příspěvku.
+     * Decides whether the policy snapshot stored with the post is used.
      *
-     * Snapshot drží vzhled stabilní, ale nikdy nesmí rozšířit práva:
-     * výsledkem je průnik snapshotu, aktuální politiky autora a aktuální
-     * definice profilu, ke kterému snapshot patří. Odebrání práv autorovi
-     * i zpřísnění definice profilu se tak projeví okamžitě i u starých
-     * příspěvků a podvržený snapshot nic nezíská. Průnik zároveň zachová
-     * zúžení podle ukládajícího (snapshot `author` u trusted příspěvku),
-     * místo aby při neshodě spadl zpět na širší politiku autora.
+     * The snapshot keeps the appearance stable but must never broaden
+     * rights: the result is the intersection of the snapshot, the author's
+     * current policy and the current definition of the profile the
+     * snapshot belongs to. Revoking the author's rights and tightening
+     * the profile definition thus take effect immediately even on old
+     * posts, and a forged snapshot gains nothing. The intersection also
+     * preserves the narrowing by whoever saved it (an `author` snapshot on
+     * a trusted post) instead of falling back to the author's broader
+     * policy on a mismatch.
      *
-     * Schémata URL a nofollow se ze snapshotu nikdy nepřebírají.
+     * URL schemes and nofollow are never taken from the snapshot.
      */
     function _wp_texy_resolve_snapshot(?Policy $stored, Policy $current, string $context = 'post'): Policy
     {
@@ -90,14 +92,14 @@ if (!function_exists('_wp_texy_resolve_snapshot')) {
             $candidate = $candidate->intersect(Profiles::forProfile($stored->id, $context));
         }
 
-        // Průnik převzal URL schémata z první politiky; platí aktuální autorova.
+        // The intersection took the URL schemes from the first policy; the author's current ones apply.
         return $candidate->withLinkPolicyOf($current);
     }
 }
 
 if (!function_exists('_wp_texy_syntax_registrars')) {
     /**
-     * Vlastní serverové syntaxe z filtru `wp_texy_syntaxes`.
+     * Custom server-side syntaxes from the `wp_texy_syntaxes` filter.
      *
      * @return list<callable>
      */
@@ -110,8 +112,8 @@ if (!function_exists('_wp_texy_syntax_registrars')) {
         try {
             $registrars = apply_filters('wp_texy_syntaxes', []);
         } catch (Throwable $error) {
-            // Bez registrátorů se vlastní syntaxe prostě nezaregistrují;
-            // výstup kvůli cizímu filtru padat nesmí.
+            // Without registrars the custom syntaxes simply are not
+            // registered; the output must not fail because of a foreign filter.
             _wp_texy_log_error($error);
 
             return [];
@@ -135,7 +137,7 @@ if (!function_exists('_wp_texy_syntax_registrars')) {
 
 if (!function_exists('_wp_texy_syntax_fingerprint')) {
     /**
-     * Stabilní verze registru vlastních syntaxí pro cache.
+     * Stable version of the custom syntax registry for the cache.
      */
     function _wp_texy_syntax_fingerprint(): string
     {
@@ -146,7 +148,7 @@ if (!function_exists('_wp_texy_syntax_fingerprint')) {
         try {
             $fingerprint = apply_filters('wp_texy_syntaxes_fingerprint', '');
         } catch (Throwable $error) {
-            // Bez verze se cache nepoužije (viz _wp_texy_syntax_cache_usable()).
+            // Without a version the cache is not used (see _wp_texy_syntax_cache_usable()).
             _wp_texy_log_error($error);
 
             return '';
@@ -158,10 +160,10 @@ if (!function_exists('_wp_texy_syntax_fingerprint')) {
 
 if (!function_exists('_wp_texy_syntax_cache_usable')) {
     /**
-     * Smí se pro tento request použít cache?
+     * May the cache be used for this request?
      *
-     * Vlastní syntaxe bez stabilní verze by mohly vrátit zastaralé HTML;
-     * v takovém případě se cache nečte ani nezapisuje.
+     * Custom syntaxes without a stable version could return stale HTML;
+     * in that case the cache is neither read nor written.
      */
     function _wp_texy_syntax_cache_usable(): bool
     {
@@ -175,12 +177,13 @@ if (!function_exists('_wp_texy_syntax_cache_usable')) {
 
 if (!function_exists('wp_texy_policy')) {
     /**
-     * Vrátí bezpečnostní politiku pro daný kontext.
+     * Returns the security policy for the given context.
      *
-     * Politika se odvozuje od autora obsahu, nikdy od návštěvníka.
-     * S `post_id` se autor bere z příspěvku a uložený snapshot se použije
-     * jen tehdy, když politiku autora nerozšiřuje; bez `post_id` platí
-     * profil autora z `author_id`.
+     * The policy is derived from the content author, never from the
+     * visitor. With `post_id` the author is taken from the post and the
+     * stored snapshot is used only when it does not broaden the author's
+     * policy; without `post_id` the profile of the author from
+     * `author_id` applies.
      *
      * @param array<string, mixed> $context author_id, post_id, context
      */
@@ -189,8 +192,8 @@ if (!function_exists('wp_texy_policy')) {
         try {
             return _wp_texy_policy_unchecked($context);
         } catch (Throwable $error) {
-            // Házející filtr, poškozená data ani chyba DB nesmí shodit
-            // výstup ani rozšířit práva: platí nejpřísnější politika.
+            // A throwing filter, corrupted data or a DB error must not
+            // break the output or broaden rights: the strictest policy applies.
             _wp_texy_log_error($error);
 
             return _wp_texy_fail_closed_policy();
@@ -206,9 +209,9 @@ if (!function_exists('wp_texy_policy')) {
             ? $context['context']
             : 'post';
 
-        // Přítomné, ale neplatné post_id (string z requestu, 0, záporné)
-        // nesmí tiše přepnout na author_id: volající myslel konkrétní
-        // příspěvek, takže bez ověřitelné identity platí guest.
+        // A present but invalid post_id (a string from the request, 0, a
+        // negative) must not silently switch to author_id: the caller meant
+        // a specific post, so without a verifiable identity guest applies.
         if (array_key_exists('post_id', $context)
             && (!is_int($context['post_id']) || $context['post_id'] <= 0)
         ) {
@@ -232,8 +235,8 @@ if (!function_exists('wp_texy_policy')) {
                 );
             }
 
-            // Příspěvek neexistuje (nebo WP API chybí): nikdy nepoužij
-            // podvržený author_id, skonči na nejpřísnějším profilu.
+            // The post does not exist (or the WP API is missing): never use
+            // a forged author_id, end up with the strictest profile.
             return _wp_texy_apply_policy_filter(Profiles::forUser(0, $contextName), $context);
         }
 
@@ -247,10 +250,10 @@ if (!function_exists('wp_texy_policy')) {
 
 if (!function_exists('wp_texy_render')) {
     /**
-     * Vykreslí Texy zdroj na HTML podle politiky autora.
+     * Renders Texy source to HTML according to the author's policy.
      *
-     * Při jakékoli chybě se vrací escapovaný zdroj, nikdy surové HTML.
-     * Chybu zaloguje jen při zapnutém WP_DEBUG.
+     * On any error the escaped source is returned, never raw HTML.
+     * The error is logged only when WP_DEBUG is on.
      *
      * @param array<string, mixed> $context author_id, post_id, context, locale, render_config
      */
@@ -271,7 +274,7 @@ if (!function_exists('wp_texy_render')) {
         } catch (Throwable $error) {
             if (defined('WP_DEBUG') && WP_DEBUG) {
                 error_log(sprintf(
-                    'WP Texy!: render selhal (%s): %s',
+                    'WP Texy!: rendering failed (%s): %s',
                     $error::class,
                     $error->getMessage(),
                 ));
@@ -284,8 +287,9 @@ if (!function_exists('wp_texy_render')) {
 
 if (!function_exists('wp_texy_config')) {
     /**
-     * Konfigurace pro editory. WP Texy! nezná konkrétní editor; vrací jen
-     * obecná data, která si konzument namapuje do svého UI.
+     * Configuration for editors. WP Texy! does not know any specific
+     * editor; it returns only generic data that the consumer maps into
+     * its own UI.
      *
      * @param array<string, mixed> $context author_id, post_id, context, locale, render_config
      * @return array<string, mixed>
@@ -295,8 +299,9 @@ if (!function_exists('wp_texy_config')) {
         try {
             return _wp_texy_config_unchecked($context);
         } catch (Throwable $error) {
-            // Editor dostane bezpečnou generickou konfiguraci (guest bez
-            // syntaxí), ne výjimku a ne širší práva, než lze ověřit.
+            // The editor gets a safe generic configuration (guest without
+            // syntaxes), not an exception and not broader rights than can
+            // be verified.
             _wp_texy_log_error($error);
 
             return [

@@ -20,7 +20,7 @@ The plugin provides:
 * HTML and URL policies enforced by the Texy engine,
 * a per-post policy snapshot that can only narrow the author's current permissions (and, when the content changes, the permissions of the user saving it), so rendering does not silently change when the plugin or site policy changes and revoked rights apply immediately,
 * a fingerprint-based render cache with explicit invalidation,
-* optional Texy rendering for comments, category/tag descriptions and RSS excerpts,
+* Texy rendering for category/tag descriptions and RSS excerpts, with opt-in Texy rendering for comments (including escaped code blocks for visitors),
 * an admin settings page and WP-CLI commands for cache maintenance,
 * a small public API: `wp_texy_policy()`, `wp_texy_render()` and `wp_texy_config()`.
 
@@ -43,7 +43,7 @@ WP Texy! bundles the Texy! text-to-HTML engine.
 
 1. Upload the `wp-texy` directory to `/wp-content/plugins/`, or install the release ZIP through *Plugins → Add New*.
 2. Activate the plugin through the *Plugins* screen. The site must run WordPress 7.x (at least 7.0) and PHP 8.4 or newer.
-3. Go to *Settings → WP Texy!* and choose which post types are processed as Texy.
+3. Posts and pages, category/tag descriptions, typography and hyphenation are processed as Texy by default. Go to *Settings → WP Texy!* (or the *Settings* link on the *Plugins* screen) to change each of these separately, and to opt in to Texy comments.
 4. Write content in the Texy! syntax. The plugin disables the block editor and TinyMCE for Texy post types, so the source stays intact.
 
 Release ZIPs already contain the production `vendor/` directory. When deploying from a source checkout, run `composer install --no-dev --optimize-autoloader` before packaging; the plugin requires PHP 8.4 or newer.
@@ -70,6 +70,41 @@ The Texy source is stored in `post_content`; the rendered HTML is cached in post
 
 They are left untouched and keep the standard WordPress rendering.
 
+= Can visitors post code in comments? =
+
+Yes, once you opt in. Texy comments are off by default because comments are visitor content; enable them under *Settings → WP Texy!* → *Process comments as Texy*. Each feature there can be switched on or off separately.
+
+Visitors then write under the strict `guest` profile: basic formatting, links, lists, quotes and code blocks, but no tables, images, headings or raw HTML. Both code syntaxes work:
+
+```
+```php
+<?php echo "<script>alert(1)</script>";
+```
+```
+
+and
+
+```
+/--code javascript
+const x = "</script>";
+\--
+```
+
+The code is escaped, never executed: the output is `<pre class="language-php"><code>&lt;?php …</code></pre>`. WP Texy! does not colour the code itself; the `language-*` class is there for your theme or editor integration to highlight. Guest sources (comments and term descriptions) longer than 16 KiB are printed escaped as plain text instead of being rendered.
+
+To adjust what guests may use, filter the profile syntax map with `wp_texy_grants`, for example to take code blocks away again:
+
+```
+add_filter( 'wp_texy_grants', static function ( array $grants ): array {
+    foreach ( [ 'fenced-code', 'blocks', 'block/code', 'block/pre' ] as $syntax ) {
+        $grants['guest'][ $syntax ] = false;
+    }
+    return $grants;
+} );
+```
+
+Mind the trap: `block/code` alone does nothing without `blocks`, because the parent syntax drives all delimited blocks. The same applies in reverse when adding delimited syntaxes to a profile that does not have them.
+
 = Can I use the API from another plugin? =
 
 Yes:
@@ -81,6 +116,9 @@ Without an author the strictest `guest` profile is used. Add `post_id` to use th
 == Changelog ==
 
 = Unreleased =
+* Changed: after activation Texy runs for the site owner's own content by default — post types `post` and `page`, category/tag descriptions, typography and hyphenation; comments stay opt-in (off by default). Every feature can be switched separately in settings, and the Plugins screen links to the settings page.
+* Changed: user-facing strings are English in the source with a bundled Czech translation (settings, meta box, WP-CLI, startup notices), so the plugin can be translated on WordPress.org; Czech remains available out of the box; code comments are English as well.
+* Added: the `guest` profile includes code blocks (`FencedCode`, `Delimited` + `DelimitedCode`, `DelimitedPre`), so visitors can post escaped PHP/JavaScript/HTML examples in comments once comments are enabled; raw HTML stays forbidden for guests. Profile definition version bumped to 4.
 * Security: the policy snapshot is narrowed by the user saving changed content as well as by the post author, so an editor without `unfiltered_html` cannot store a script in a trusted post and have it rendered with the author's rights; a narrower snapshot is preserved across cache rebuilds and saves that do not change the content.
 * Security: when the plugin cannot boot (unsupported WordPress/PHP version or missing `vendor/`), an emergency sanitizer passes stored Texy content and excerpts through `wp_kses_post()` instead of printing the raw source. Deactivation remains a documented security risk.
 * Security: the KSES-to-Texy translator no longer copies `'tag' => true` verbatim (in WordPress it means "no attributes", in Texy "all attributes"), and untrusted authors can no longer write arbitrary `class`, `id`, `style` or `on*` attributes in raw HTML.

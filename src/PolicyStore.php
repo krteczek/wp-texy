@@ -7,24 +7,25 @@ namespace WpTexy;
 use InvalidArgumentException;
 
 /**
- * Uložená politika u příspěvku.
+ * Policy stored with a post.
  *
- * Ukládá se celý snapshot, ne jen jméno profilu. Změna definice politiky
- * v kódu tak nikdy nezmění vykreslení staršího obsahu — ten se řídí tím,
- * co platilo při uložení. Případná migrace je vědomé rozhodnutí, ne tichý
- * důsledek upgradu.
+ * The whole snapshot is stored, not just the profile name. A change to the
+ * policy definition in code therefore never changes how older content is
+ * rendered — it follows what applied when it was saved. Any migration is a
+ * deliberate decision, not a silent consequence of an upgrade.
  */
 final class PolicyStore
 {
     public const META = '_wp_texy_policy';
 
     /**
-     * Otisk obsahu (post_content + post_excerpt), ke kterému snapshot patří.
+     * Fingerprint of the content (post_content + post_excerpt) that the
+     * snapshot belongs to.
      *
-     * Rozlišuje uložení, které obsah skutečně změnilo, od pouhého
-     * přebudování cache nebo úpravy metadat: jen změna obsahu smí
-     * snapshot přepočítat podle ukládajícího, jinak se užší snapshot
-     * zachovává a nikdy se sám nerozšíří.
+     * It distinguishes a save that actually changed the content from a mere
+     * cache rebuild or metadata edit: only a content change may recompute
+     * the snapshot based on who is saving; otherwise the narrower snapshot
+     * is kept and never widens on its own.
      */
     public const HASH_META = '_wp_texy_policy_hash';
 
@@ -43,8 +44,8 @@ final class PolicyStore
         $decoded = json_decode($stored, true);
 
         if (!is_array($decoded)) {
-            // Poškozený snapshot (včetně nevalidního UTF-8) nesmí spadnout
-            // zpět na širší politiku autora: platí nejpřísnější politika.
+            // A corrupted snapshot (including invalid UTF-8) must not fall back
+            // to the author's broader policy: the strictest policy applies.
             return self::corruptSnapshotPolicy();
         }
 
@@ -56,8 +57,8 @@ final class PolicyStore
     }
 
     /**
-     * Uloží snapshot. Vrací false, když zápis selhal — volající pak nesmí
-     * předpokládat, že užší snapshot v databázi skutečně je.
+     * Stores the snapshot. Returns false when the write failed — the caller
+     * must not then assume the narrower snapshot is actually in the database.
      */
     public static function store(int $postId, Policy $policy): bool
     {
@@ -78,7 +79,7 @@ final class PolicyStore
     }
 
     /**
-     * Nejpřísnější politika pro poškozený snapshot: žádná syntaxe, žádné HTML.
+     * Strictest policy for a corrupted snapshot: no syntax, no HTML.
      */
     private static function corruptSnapshotPolicy(): Policy
     {
@@ -86,7 +87,7 @@ final class PolicyStore
     }
 
     /**
-     * Otisk obsahu uložený se snapshotem, nebo null u starších příspěvků.
+     * Content fingerprint stored with the snapshot, or null for older posts.
      */
     public static function hashForPost(int $postId): ?string
     {
@@ -107,7 +108,7 @@ final class PolicyStore
     }
 
     /**
-     * Otisk zdroje, ke kterému se snapshot váže.
+     * Fingerprint of the source the snapshot is bound to.
      */
     public static function contentHash(string $content, string $excerpt): string
     {

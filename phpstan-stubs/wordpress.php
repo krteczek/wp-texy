@@ -1,8 +1,8 @@
 <?php
 
 /**
- * Náhrady WordPress funkcí pro PHPStan.
- * Signatury odpovídají WordPressu; těla jsou prázdná, jde jen o analýzu.
+ * WordPress function stubs for PHPStan.
+ * Signatures match WordPress; bodies are empty, this is only for analysis.
  */
 
 /**
@@ -93,6 +93,16 @@ function __(string $text, string $domain = 'default'): string
 }
 
 function esc_html__(string $text, string $domain = 'default'): string
+{
+    return '';
+}
+
+function esc_html_x(string $text, string $context, string $domain = 'default'): string
+{
+    return '';
+}
+
+function _n(string $single, string $plural, int $number, string $domain = 'default'): string
 {
     return '';
 }

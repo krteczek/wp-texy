@@ -10,20 +10,21 @@ use WpTexy\Admin\SettingsPage;
 defined('ABSPATH') || exit;
 
 /**
- * Vstupní bod pluginu WP Texy!.
+ * Entry point of the WP Texy! plugin.
  *
- * Drží WordPress integraci: filtry obsahu, příznak Texy, vypnutí editorů,
- * metabox, uložení politiky a cache.
+ * Holds the WordPress integration: content filters, the Texy flag, disabling
+ * editors, the metabox, policy storage and the cache.
  *
- * Pravidla:
- * - plné vykreslení jen na detailu příspěvku; archivy dostanou textový výpis
- *   bez surové Texy syntaxe (plné vykreslení archivů přijde s cache),
- * - KSES se obchází jen pro požadavek, který ukládá označený Texy zdroj,
- * - politika se ukládá k příspěvku jako snapshot a render ji jen čte; snapshot
- *   smí politiku autora jen zúžit (viz wp_texy_policy()) a při změně obsahu
- *   se zužuje i podle toho, kdo obsah ukládá, ne jen podle autora,
- * - Texy zdroj se zpracuje dřív než bloky a oEmbed (priorita 5) a jen tehdy,
- *   když filtr dostal obsah aktuálního příspěvku.
+ * Rules:
+ * - full rendering only on the single post view; archives get a text excerpt
+ *   without raw Texy syntax (full archive rendering will come with the cache),
+ * - KSES is bypassed only for a request that saves a flagged Texy source,
+ * - the policy is stored with the post as a snapshot and rendering only reads
+ *   it; the snapshot may only narrow the author's policy (see wp_texy_policy())
+ *   and, when the content changes, it is narrowed by who saves the content
+ *   too, not just by the author,
+ * - the Texy source is processed before blocks and oEmbed (priority 5) and
+ *   only when the filter received the current post's content.
  */
 final class Plugin
 {
@@ -32,12 +33,12 @@ final class Plugin
     public const VERSION_OPTION = 'wp_texy_version';
 
     /**
-     * Nejdelší guest zdroj (komentář, popis termínu), který se renderuje.
+     * Longest guest source (comment, term description) that gets rendered.
      *
-     * Guest obsah se nekešuje a nemá autora, který by za něj ručil;
-     * bez limitu by jeden schválený patologický komentář stál při
-     * každém zobrazení stránky sekundy CPU. Delší zdroj se vypíše
-     * escapovaný jako text (fallback), stejně jako zdroj nad
+     * Guest content is not cached and has no author to vouch for it;
+     * without a limit, one approved pathological comment would cost
+     * seconds of CPU on every page view. A longer source is output
+     * escaped as text (fallback), just like a source over
      * Renderer::MAX_SOURCE_LENGTH.
      */
     public const MAX_GUEST_SOURCE_LENGTH = 16384;
@@ -50,10 +51,10 @@ final class Plugin
 
     private Cache $cache;
 
-    /** @var array<int, list<string>> Stránky po filtru content_pagination pro jednotlivé příspěvky. */
+    /** @var array<int, list<string>> Pages after the content_pagination filter, per post. */
     private array $paginationSnapshots = [];
 
-    /** @var array<int, list<string>> Skutečné odkazy „pokračovat ve čtení“ pro jednotlivé příspěvky. */
+    /** @var array<int, list<string>> Actual “continue reading” links, per post. */
     private array $moreLinkSnapshots = [];
 
     /** @var list<array{hook: string, callback: string, priority: int}> */
@@ -66,8 +67,9 @@ final class Plugin
     private array $replacedExcerptFilters = [];
 
     /**
-     * Vykreslilo poslední volání the_content obsah přes Texy?
-     * Určuje, jestli se na něj mají ručně doplnit odebrané typografické filtry.
+     * Did the last the_content call render the content through Texy?
+     * Determines whether the removed typography filters should be applied
+     * to it manually.
      */
     private bool $texyRendered = false;
 
@@ -89,7 +91,7 @@ final class Plugin
     }
 
     /**
-     * Instance pluginu (pro CLI a navazující pluginy).
+     * Plugin instance (for the CLI and downstream plugins).
      */
     public static function instance(): self
     {
@@ -110,17 +112,17 @@ final class Plugin
         add_action('init', [$this, 'disableExtraTypographyFilters'], 99);
         add_action('plugins_loaded', [$this, 'announce']);
         add_action('wp', [$this, 'disableTypographyFilters'], 1);
-        // Priorita 5: před do_blocks (9) a před oEmbedem (8), které by jinak
-        // pracovaly nad zdrojem v Texy syntaxi.
+        // Priority 5: before do_blocks (9) and oEmbed (8), which would
+        // otherwise work on the source in Texy syntax.
         add_filter('the_content', [$this, 'filterContent'], 5);
-        // Typografie pro ostatní obsah zůstává na místě, kde ji dělal původní wptexturize.
+        // Typography for other content stays where the original wptexturize did it.
         add_filter('the_content', [$this, 'texturizeOtherContent'], 9);
         add_filter('the_excerpt', [$this, 'filterExcerpt'], 9);
         add_filter('the_excerpt_rss', [$this, 'filterExcerptRss'], 9);
-        // Explicitní excerpt Texy příspěvku se nesmí dostat do embedu či
-        // šablony jako surové HTML. Před wp_trim_excerpt ho proto sanitizujeme.
+        // An explicit excerpt of a Texy post must not reach an embed or a
+        // template as raw HTML. We therefore sanitize it before wp_trim_excerpt.
         add_filter('get_the_excerpt', [$this, 'filterExcerptForRead'], 9, 2);
-        // Priorita 8: před make_clickable (9), které by jinak přepsalo zdroj komentáře.
+        // Priority 8: before make_clickable (9), which would otherwise rewrite the comment source.
         add_filter('comment_text', [$this, 'filterComment'], 8, 2);
         add_filter('term_description', [$this, 'filterTermDescription'], 9, 3);
         add_filter('use_block_editor_for_post_type', [$this, 'disableBlockEditor'], 10, 2);
@@ -130,8 +132,8 @@ final class Plugin
         add_action('save_post', [$this, 'saveMetaBox'], 10, 3);
         add_action('save_post', [$this, 'ensurePolicyOnSave'], 20);
         add_filter('rest_pre_dispatch', [$this, 'restDisableTypography'], 10, 3);
-        // Zachytí skutečný výsledek WordPress transformací, aby kontrola původu
-        // nemusela znovu spouštět cizí filtry.
+        // Captures the actual result of WordPress transformations so the
+        // origin check does not have to re-run foreign filters.
         add_filter('content_pagination', [$this, 'rememberPagination'], PHP_INT_MAX, 2);
         add_filter('the_content_more_link', [$this, 'rememberMoreLink'], PHP_INT_MAX);
 
@@ -159,7 +161,7 @@ final class Plugin
     }
 
     /**
-     * Po upgradu pluginu zneplatní cache (změna enginu nebo šablony výstupu).
+     * Invalidates the cache after a plugin upgrade (engine or output template change).
      */
     public function maybeUpgrade(): void
     {
@@ -172,7 +174,7 @@ final class Plugin
     }
 
     /**
-     * Texy post typy z nastavení, rozšiřitelné filtrem.
+     * Texy post types from the settings, extendable via a filter.
      *
      * @return list<string>
      */
@@ -182,24 +184,25 @@ final class Plugin
     }
 
     /**
-     * Plné HTML jen na detailu; archiv dostane textový výpis.
+     * Full HTML only on the single view; archives get a text excerpt.
      *
-     * Běží s prioritou 5, tedy před `do_blocks` a oEmbedem. Zpracuje jen obsah
-     * aktuálního příspěvku: the_content se volá i s cizími řetězci (widgety,
-     * související příspěvky, obsah shortcodů) a ty se nesmí vykreslit jako Texy.
-     * Typografii pro ostatní obsah doplňuje texturizeOtherContent().
+     * Runs at priority 5, i.e. before `do_blocks` and oEmbed. Processes only
+     * the current post's content: the_content is also called with foreign
+     * strings (widgets, related posts, shortcode content) and those must not
+     * be rendered as Texy. texturizeOtherContent() adds typography for the
+     * other content.
      */
     public function filterContent(string $content): string
     {
-        // Příznak platí jen pro jedno volání filtru the_content.
+        // The flag applies to a single the_content filter call only.
         $this->texyRendered = false;
 
         try {
             return $this->filterContentChecked($content);
         } catch (Throwable $error) {
-            // Politika, konfigurace, otisk ani cache I/O nesmí shodit
-            // the_content na 500 ani propustit surové HTML. Fallback je
-            // escapovaný zdroj; v archivu jen zkrácený výpis.
+            // Policy, configuration, fingerprint and cache I/O must not crash
+            // the_content into a 500 or let raw HTML through. The fallback is
+            // the escaped source; in archives just a shortened excerpt.
             $this->logRenderError($error);
             $this->texyRendered = true;
 
@@ -218,15 +221,17 @@ final class Plugin
             return $content;
         }
 
-        // U heslem chráněného příspěvku WordPress posílá do filtru formulář,
-        // nikdy ne zdroj. Ten se nesmí přepsat renderem, jinak by obsah unikl.
+        // For a password-protected post WordPress sends the form to the
+        // filter, never the source. It must not be overwritten by rendering,
+        // or the content would leak.
         if (post_password_required($post)) {
             return $content;
         }
 
         if (!$this->matchesPostSource($content, $post)) {
-            // Neověřený obsah nesmí projít jako surové HTML: Texy zdroj mohl
-            // při uložení obejít KSES. Necháme ho projít standardním post KSES.
+            // Unverified content must not pass as raw HTML: the Texy source
+            // may have bypassed KSES when saved. Let it go through the
+            // standard post KSES.
             return $this->sanitizeUnverifiedContent($content);
         }
 
@@ -237,9 +242,10 @@ final class Plugin
         $policy = $this->policyForPost($post);
 
         if ($this->isArchiveView()) {
-            // Výpis se dělá ze zdroje příspěvku, ne z teaseru, který WordPress
-            // už doplnil odkazem „pokračovat ve čtení“. Renderer z něj
-            // renderuje jen ohraničený začátek a výsledek se kešuje.
+            // The excerpt is made from the post source, not from the teaser
+            // WordPress already extended with a “continue reading” link. The
+            // renderer renders only a bounded beginning of it and the result
+            // is cached.
             return $this->renderExcerptSafely(
                 $post->ID,
                 $this->archiveSource($post),
@@ -250,12 +256,12 @@ final class Plugin
             );
         }
 
-        // `$content` už prošel rozdělením na <!--more--> a <!--nextpage-->.
-        // Renderování `$post->post_content` by obojí zahodilo.
+        // `$content` has already been split on <!--more--> and <!--nextpage-->.
+        // Rendering `$post->post_content` would discard both.
         $source = $content;
 
         if (!_wp_texy_syntax_cache_usable()) {
-            // Bez verze vlastních syntaxí se cache nesmí použít.
+            // Without a custom syntax version the cache must not be used.
             return $this->renderSafely($source, $policy, $locale, $config);
         }
 
@@ -275,8 +281,8 @@ final class Plugin
         $html = $this->tryRender($source, $policy, $locale, $config);
 
         if ($html === null) {
-            // Chybový fallback se nekešuje jako úspěch: přechodná chyba
-            // nesmí pro daný otisk zůstat natrvalo.
+            // The error fallback is not cached as a success: a transient error
+            // must not stick permanently for this fingerprint.
             return Renderer::fallback($source);
         }
 
@@ -286,7 +292,7 @@ final class Plugin
     }
 
     /**
-     * Zapamatuje stránky přesně tak, jak je vrátil filtr content_pagination.
+     * Remembers the pages exactly as the content_pagination filter returned them.
      */
     public function rememberPagination(mixed $pages, mixed $post = null): mixed
     {
@@ -310,7 +316,7 @@ final class Plugin
     }
 
     /**
-     * Zapamatuje finální podobu odkazu „pokračovat ve čtení“.
+     * Remembers the final form of the “continue reading” link.
      */
     public function rememberMoreLink(string $link): string
     {
@@ -340,8 +346,8 @@ final class Plugin
     }
 
     /**
-     * Zdroj pro archivní výpis: shortcody se z něj odstraní, aby se jejich
-     * zápis neobjevil ve výpisu jako text.
+     * Source for the archive excerpt: shortcodes are removed from it so
+     * their markup does not appear in the excerpt as text.
      */
     private function archiveSource(\WP_Post $post): string
     {
@@ -351,9 +357,9 @@ final class Plugin
     }
 
     /**
-     * Doplní wptexturize na obsah, který neprošel přes Texy, i když byl
-     * filtr pro tuto stránku odebrán. Běží na prioritě 9, tedy po do_blocks,
-     * stejně jako dřív.
+     * Applies wptexturize to content that did not go through Texy, even if
+     * the filter was removed for this page. Runs at priority 9, i.e. after
+     * do_blocks, just like before.
      */
     public function texturizeOtherContent(string $content): string
     {
@@ -365,12 +371,13 @@ final class Plugin
     }
 
     /**
-     * Je $content přesně ten text, který WordPress vyrobil ze zdroje tohoto příspěvku?
+     * Is $content exactly the text WordPress produced from this post's source?
      *
-     * Ověřuje se jen řetězec, který může vzniknout z uloženého zdroje. Známé
-     * transformace WordPressu (content_pagination, more/nextpage včetně blokových
-     * značek, force_balance_tags, výňatkový pipeline) se porovnávají přímo.
-     * Neznámý obsah se do Texy nepředá a filterContent() ho sanitizuje.
+     * Only a string that can arise from the stored source is verified. Known
+     * WordPress transformations (content_pagination, more/nextpage including
+     * block markers, force_balance_tags, the excerpt pipeline) are compared
+     * directly. Unknown content is not handed to Texy and filterContent()
+     * sanitizes it.
      */
     private function matchesPostSource(string $content, \WP_Post $post): bool
     {
@@ -396,10 +403,10 @@ final class Plugin
     }
 
     /**
-     * Archivní obsah může obsahovat vygenerovaný odkaz „pokračovat ve čtení“
-     * a být kvůli neuzavřeným značkám přeformátovaný přes force_balance_tags().
-     * Porovnává se buď přesně s uloženým finálním odkazem, nebo se odkaz
-     * bezpečně oddělí a zbytek se porovná se známým teaserem.
+     * Archive content may contain the generated “continue reading” link and
+     * may be reformatted by force_balance_tags() because of unclosed tags.
+     * It is either compared exactly against the stored final link, or the
+     * link is separated safely and the rest compared with the known teaser.
      */
     private function matchesArchiveContent(string $candidate, \WP_Post $post): bool
     {
@@ -415,7 +422,7 @@ final class Plugin
     }
 
     /**
-     * Je $candidate shodný s jedním z tvarů, které WordPress umí vyrobit ze zdroje?
+     * Does $candidate match one of the shapes WordPress can produce from the source?
      */
     private function isExpectedSegment(string $candidate, \WP_Post $post): bool
     {
@@ -429,11 +436,11 @@ final class Plugin
     }
 
     /**
-     * Teaser bez odkazu „pokračovat ve čtení“, nebo null.
+     * The teaser without the “continue reading” link, or null.
      *
-     * Používá se jen k rozhodnutí, jestli jde o obsah příspěvku, nikdy
-     * k přípravě textu pro Texy. Odkazem může být i obalený odkaz s dalšími
-     * atributy; samotný odkaz se nikdy nevykresluje.
+     * Used only to decide whether this is the post's content, never to
+     * prepare text for Texy. The link may also be a wrapped link with extra
+     * attributes; the link itself is never rendered.
      */
     private function withoutTrailingMoreLink(string $content, int $postId): ?string
     {
@@ -447,8 +454,8 @@ final class Plugin
     }
 
     /**
-     * Texty, které smí WordPress předat filtru the_content pro daný zdroj.
-     * Všechny jsou ořezané, stejně jako porovnávaný obsah.
+     * Texts WordPress may pass to the the_content filter for this source.
+     * All are trimmed, just like the compared content.
      *
      * @return list<string>
      */
@@ -456,7 +463,7 @@ final class Plugin
     {
         $anchor = '<span id="more-' . $post->ID . '"></span>';
 
-        $segments = [$source]; // REST předává celý zdroj
+        $segments = [$source]; // REST passes the whole source
 
         foreach ($this->expectedPages($source, $post) as $page) {
             $segments[] = $page;
@@ -473,7 +480,7 @@ final class Plugin
                 $segments[] = $teaser;
                 $segments[] = $teaser . $anchor . $rest;     // detail
                 $segments[] = $anchor . $rest;                // <!--noteaser-->
-                $segments[] = $this->balanceTags($teaser);   // archiv bez odkazu (wp_trim_excerpt)
+                $segments[] = $this->balanceTags($teaser);   // archive without the link (wp_trim_excerpt)
             }
         }
 
@@ -481,10 +488,10 @@ final class Plugin
     }
 
     /**
-     * Archivní varianty s finálním odkazem „pokračovat ve čtení“.
+     * Archive variants with the final “continue reading” link.
      *
-     * Odkaz se nezískává zpětným voláním filtrů, ale zachycením jejich
-     * skutečného výsledku. Tím se respektuje i vlastní markup tématu.
+     * The link is not obtained by calling the filters again, but by capturing
+     * their actual result. That also respects the theme's own markup.
      *
      * @return list<string>
      */
@@ -518,8 +525,8 @@ final class Plugin
     }
 
     /**
-     * Stránky po stejné normalizaci, jakou dělá WP_Query::generate_postdata(),
-     * včetně skutečného výsledku filtru content_pagination.
+     * Pages after the same normalization WP_Query::generate_postdata() does,
+     * including the actual result of the content_pagination filter.
      *
      * @return list<string>
      */
@@ -560,8 +567,8 @@ final class Plugin
     }
 
     /**
-     * Varianty stránky s blokovými značkami core/more a bez nich.
-     * WordPress je odstraní jen v některých případech, proto se berou obě.
+     * Page variants with and without the core/more block markers.
+     * WordPress removes them only in some cases, so both are taken.
      *
      * @return list<string>
      */
@@ -597,7 +604,7 @@ final class Plugin
     }
 
     /**
-     * Varianty výňatkového pipeline: strip_shortcodes() → excerpt_remove_blocks()
+     * Excerpt pipeline variants: strip_shortcodes() → excerpt_remove_blocks()
      * → excerpt_remove_footnotes().
      *
      * @param list<string> $segments
@@ -650,8 +657,9 @@ final class Plugin
     }
 
     /**
-     * Neověřený obsah se nesmí vypsat jako surové HTML: Texy zdroj mohl
-     * projít uložením bez KSES. Projde proto standardním post KSES.
+     * Unverified content must not be output as raw HTML: the Texy source
+     * may have been saved without KSES. It therefore goes through the
+     * standard post KSES.
      */
     private function sanitizeUnverifiedContent(string $content): string
     {
@@ -663,7 +671,7 @@ final class Plugin
     }
 
     /**
-     * Explicitní výpis může být také Texy zdroj; převede se na text.
+     * An explicit excerpt may also be a Texy source; it is converted to text.
      */
     public function filterExcerpt(string $excerpt): string
     {
@@ -705,11 +713,11 @@ final class Plugin
     }
 
     /**
-     * Explicitní excerpt Texy příspěvku je Texy zdroj, ale čte se přes
-     * `get_the_excerpt()` i pro WordPress embed, REST a témata. Do těchto
-     * cest nesmí uniknout surové HTML; před `wp_trim_excerpt` ho proto
-     * sanitizujeme standardním post KSES. Běžný `the_excerpt` jej potom
-     * bezpečně převede na text.
+     * The explicit excerpt of a Texy post is a Texy source, but it is also
+     * read via `get_the_excerpt()` for WordPress embeds, REST and themes.
+     * Raw HTML must not leak into those paths; before `wp_trim_excerpt` we
+     * therefore sanitize it with the standard post KSES. The regular
+     * `the_excerpt` then safely converts it to text.
      *
      * @param mixed $post
      */
@@ -744,7 +752,7 @@ final class Plugin
     }
 
     /**
-     * RSS výňatek se chová stejně jako `the_excerpt`.
+     * The RSS excerpt behaves the same as `the_excerpt`.
      */
     public function filterExcerptRss(string $excerpt): string
     {
@@ -752,7 +760,7 @@ final class Plugin
     }
 
     /**
-     * Komentáře jsou obsah návštěvníka, proto guest profil.
+     * Comments are visitor content, hence the guest profile.
      */
     public function filterComment(string $commentText, mixed $comment = null): string
     {
@@ -770,7 +778,7 @@ final class Plugin
     }
 
     /**
-     * Popisy kategorií a štítků jsou také veřejný obsah, proto guest profil.
+     * Category and tag descriptions are public content too, hence the guest profile.
      */
     public function filterTermDescription(string $description, int $termId = 0, string $taxonomy = ''): string
     {
@@ -788,7 +796,7 @@ final class Plugin
     }
 
     /**
-     * Ostatní Texy výstupy nesmí projít WordPress typografií dvakrát.
+     * Other Texy outputs must not go through WordPress typography twice.
      */
     public function disableExtraTypographyFilters(bool $force = false): void
     {
@@ -797,7 +805,7 @@ final class Plugin
         }
 
         if ($this->settings->get('comments') === true) {
-            // Texy odkazuje adresy samo; make_clickable by běželo nad zdrojem a rozbilo ho.
+            // Texy links addresses itself; make_clickable would run over the source and break it.
             $this->removeExtraFilter('comment_text', 'make_clickable', 9);
             $this->removeExtraFilter('comment_text', 'wptexturize', 10);
             $this->removeExtraFilter('comment_text', 'wpautop', 30);
@@ -827,8 +835,9 @@ final class Plugin
     }
 
     /**
-     * Nahradí jen funkci callbacku na původním místě, aby zůstalo zachované
-     * pořadí ostatních filtrů na stejné prioritě (zejména shortcode_unautop).
+     * Replaces only the callback function in its original place so the order
+     * of the other filters at the same priority is preserved (especially
+     * shortcode_unautop).
      */
     private function replaceExcerptCallbacks(): void
     {
@@ -911,7 +920,7 @@ final class Plugin
     }
 
     /**
-     * Gutenberg nesmí Texy zdroj interpretovat jako bloky.
+     * Gutenberg must not interpret the Texy source as blocks.
      */
     public function disableBlockEditor(bool $useBlockEditor, string $postType): bool
     {
@@ -919,7 +928,7 @@ final class Plugin
     }
 
     /**
-     * TinyMCE by Texy zdroj přeformátoval; v Texy režimu zůstane textarea.
+     * TinyMCE would reformat the Texy source; in Texy mode the textarea stays.
      */
     public function disableRichEdit(bool $canRichEdit): bool
     {
@@ -927,7 +936,7 @@ final class Plugin
     }
 
     /**
-     * Vypne i QuickTags a tlačítko médií — obojí vkládá do zdroje HTML.
+     * Also disables QuickTags and the media button — both insert HTML into the source.
      *
      * @param array<string, mixed> $settings
      * @return array<string, mixed>
@@ -946,17 +955,17 @@ final class Plugin
     }
 
     /**
-     * Odstraní typografické filtry, které by Texy výstup přeformátovaly.
+     * Removes the typography filters that would reformat the Texy output.
      *
-     * Odstraňuje se před během `the_content` (na `wp`). Ostatní obsah na
-     * stejné stránce dostane stejné zpracování ručně, aby nepřišel o odstavce.
-     * Na konci požadavku se filtry obnoví.
+     * They are removed before `the_content` runs (on `wp`). Other content on
+     * the same page gets the same processing manually so it does not lose its
+     * paragraphs. The filters are restored at the end of the request.
      */
     public function disableTypographyFilters(): void
     {
         if (is_feed()) {
-            // Feed prochází všechny příspěvky přes `the_content`; filtry
-            // odpojíme jednou, netexy obsah dostane typografii ručně.
+            // A feed runs all posts through `the_content`; disconnect the
+            // filters once, non-Texy content gets typography manually.
             $this->removeTypographyFilters();
 
             return;
@@ -982,7 +991,7 @@ final class Plugin
         }
 
         $this->removedTypographyFilters = [];
-        // Pořadí odpovídá standardnímu WordPress pipeline: wptexturize → wpautop.
+        // The order matches the standard WordPress pipeline: wptexturize → wpautop.
         $this->removeTypographyFilter('the_content', 'wptexturize', 10);
         $this->removeTypographyFilter('the_content', 'wpautop', 10);
 
@@ -1010,8 +1019,9 @@ final class Plugin
     }
 
     /**
-     * REST `content.rendered` neprochází akcí `wp`, takže filtry odpojit tady.
-     * Týká se jen požadavku na jediný Texy příspěvek; seznamy zůstávají beze změny.
+     * REST `content.rendered` does not go through the `wp` action, so the
+     * filters are disconnected here. Applies only to a request for a single
+     * Texy post; lists stay unchanged.
      */
     public function restDisableTypography(mixed $result, mixed $server, mixed $request): mixed
     {
@@ -1037,7 +1047,7 @@ final class Plugin
     }
 
     /**
-     * Obnovení filtrů (i při chybě v renderu) — požadavek končí, stav se vrací.
+     * Restores the filters (even on a render error) — the request ends, state is put back.
      */
     public function restoreTypographyFilters(): void
     {
@@ -1051,10 +1061,11 @@ final class Plugin
     }
 
     /**
-     * KSES by ořezal HTML uvnitř Texy zdroje v post_content (ukázky kódu).
-     * Obchází se jen pro content_save_pre v požadavku s platným nonce, který
-     * ukládá Texy zdroj. Excerpt zůstává pod KSES; čte se přes get_the_excerpt
-     * (embed, REST, šablony), a proto se nesmí ukládat jako surové HTML.
+     * KSES would strip HTML inside the Texy source in post_content (code
+     * samples). It is bypassed only for content_save_pre in a request with a
+     * valid nonce that saves a Texy source. The excerpt stays under KSES; it
+     * is read via get_the_excerpt (embeds, REST, templates) and therefore
+     * must not be stored as raw HTML.
      */
     public function maybeDisableKses(): void
     {
@@ -1089,7 +1100,7 @@ final class Plugin
         printf(
             '<label><input type="checkbox" name="_wp_texy" value="1"%s> %s</label>',
             $checked ? ' checked="checked"' : '',
-            esc_html__('Zpracovat jako Texy!', 'wp-texy'),
+            esc_html__('Process as Texy!', 'wp-texy'),
         );
     }
 
@@ -1130,8 +1141,8 @@ final class Plugin
     }
 
     /**
-     * Uložení příspěvku (hook save_post): snapshot se smí přepočítat
-     * podle ukládajícího, pokud se změnil obsah.
+     * Post save (the save_post hook): the snapshot may be recomputed
+     * according to the saver if the content changed.
      */
     public function ensurePolicyOnSave(int $postId): void
     {
@@ -1139,30 +1150,31 @@ final class Plugin
     }
 
     /**
-     * Vyhodnotí politiku příspěvku, uloží snapshot a zahřeje cache.
+     * Evaluates the post policy, stores the snapshot and warms the cache.
      *
-     * Pravidla pro snapshot:
-     * - Změnil-li se obsah při uložení a ukládající je známý, snapshot je
-     *   průnik politiky autora a politiky ukládajícího. Editor bez
-     *   `unfiltered_html` tak nemůže do trusted příspěvku uložit script,
-     *   který by se vykreslil podle práv autora.
-     * - Bez změny obsahu (rebuild cache, úprava metadat, bulk edit) se
-     *   užší snapshot zachovává; nikdy se sám nerozšíří na aktuální
-     *   politiku autora. Povýšení autora proto neoživí dříve escapovaný
-     *   obsah, dokud autor sám obsah nezmění a neuloží.
-     * - Programatické uložení bez aktuálního uživatele politiku nerozšíří.
-     * - Starší příspěvky bez otisku obsahu se při prvním uložení zužují
-     *   i podle ukládajícího, při rebuildu se snapshot jen zachová.
+     * Snapshot rules:
+     * - If the content changed on save and the saver is known, the snapshot is
+     *   the intersection of the author's policy and the saver's policy. An
+     *   editor without `unfiltered_html` thus cannot save a script into a
+     *   trusted post that would render under the author's rights.
+     * - Without a content change (cache rebuild, metadata edit, bulk edit) the
+     *   narrower snapshot is kept; it never widens itself to the author's
+     *   current policy. Promoting the author therefore does not revive
+     *   previously escaped content until the author changes and saves the
+     *   content themselves.
+     * - A programmatic save without a current user does not widen the policy.
+     * - Older posts without a content fingerprint are narrowed by the saver
+     *   too on the first save; on a rebuild the snapshot is only kept.
      */
     /**
-     * Vrací true, když je po volání v cache platné HTML celého obsahu
-     * (zahřáté teď, nebo už tam bylo). Rebuild podle toho počítá jen
-     * skutečně přebudované příspěvky.
+     * Returns true when valid HTML for the whole content is in the cache
+     * after the call (warmed now, or already there). The rebuild counts only
+     * actually rebuilt posts based on this.
      *
-     * Výjimka odsud nikdy nepropadne: uložení příspěvku nesmí spadnout
-     * kvůli politice ani cache. Když se užší snapshot nepodaří uložit,
-     * pokusí se uložit nejpřísnější politiku a zahodit cache, aby starší
-     * širší snapshot nezůstal v platnosti (fail closed).
+     * An exception never propagates from here: saving a post must not fail
+     * because of the policy or the cache. If the narrower snapshot cannot be
+     * stored, it tries to store the strictest policy and discard the cache so
+     * an older, wider snapshot does not stay in effect (fail closed).
      */
     public function ensurePolicy(int $postId, bool $fromSave = false): bool
     {
@@ -1177,7 +1189,7 @@ final class Plugin
                 try {
                     PolicyStore::store($postId, _wp_texy_fail_closed_policy());
                 } catch (Throwable) {
-                    // Ani nouzový zápis neprošel; víc v téhle situaci udělat nejde.
+                    // Even the emergency write failed; nothing more can be done here.
                 }
             }
 
@@ -1222,14 +1234,15 @@ final class Plugin
         $saverId = function_exists('get_current_user_id') ? (int) get_current_user_id() : 0;
 
         if ($fromSave && $saverId > 0 && ($stored === null || $contentChanged)) {
-            // Nový příspěvek nebo skutečná změna obsahu: rozhoduje užší
-            // z práv autora a práv toho, kdo obsah právě ukládá.
+            // A new post or a real content change: the narrower of the
+            // author's rights and the rights of whoever is saving decides.
             $snapshot = $authorPolicy->intersect($this->saverPolicy($post, $saverId));
         } elseif ($stored !== null) {
-            // Obsah se nezměnil (nebo ukládá program bez uživatele):
-            // snapshot se zachová, jen se ořízne na aktuální práva autora
-            // a aktuální definici svého profilu. Při prvním uložení staršího
-            // příspěvku bez otisku se navíc zužuje podle ukládajícího.
+            // The content did not change (or a program saves without a user):
+            // the snapshot is kept, only trimmed to the author's current rights
+            // and the current definition of its profile. On the first save of
+            // an older post without a fingerprint it is additionally narrowed
+            // by the saver.
             $snapshot = _wp_texy_resolve_snapshot($stored, $authorPolicy);
 
             if ($fromSave && $saverId > 0 && $storedHash === null) {
@@ -1241,10 +1254,11 @@ final class Plugin
 
         if ($stored === null || $stored->fingerprint() !== $snapshot->fingerprint()) {
             if (!PolicyStore::store($postId, $snapshot)) {
-                // Zápis selhal bez výjimky: starší (možná širší) snapshot
-                // nesmí zůstat v platnosti. Nouzově nejpřísnější politika;
-                // když ani ta nejde uložit, aspoň se zahodí cache a otisk
-                // obsahu se neposune, takže další uložení zkusí znovu.
+                // The write failed without an exception: the older (possibly
+                // wider) snapshot must not stay in effect. Emergency: the
+                // strictest policy; if even that cannot be stored, at least
+                // discard the cache and do not advance the content fingerprint,
+                // so the next save tries again.
                 if (!PolicyStore::store($postId, _wp_texy_fail_closed_policy())) {
                     $this->cache->forget($postId);
 
@@ -1257,15 +1271,16 @@ final class Plugin
             PolicyStore::storeHash($postId, $contentHash);
         }
 
-        // Odteď už chyba nesmí snapshot přepsat nouzovou politikou:
-        // uložený snapshot je platný, selhat může jen zahřívání cache.
+        // From here on an error must no longer overwrite the snapshot with
+        // the emergency policy: the stored snapshot is valid, only cache
+        // warming can fail.
         $snapshotStored = true;
 
-        // Cache se zahřívá podle politiky, kterou skutečně použije render.
+        // The cache is warmed under the policy the render will actually use.
         $policy = $this->policyForPost($post);
 
         if (!_wp_texy_syntax_cache_usable()) {
-            // Stará cache by mohla být z jiné verze syntaxí; nikdy ji nepoužij.
+            // The old cache could be from another syntax version; never use it.
             $this->cache->forget($postId);
 
             return false;
@@ -1283,9 +1298,10 @@ final class Plugin
             return true;
         }
 
-        // Cache se doplní i tehdy, když se politika nezměnila. Bez toho by
-        // `wp texy cache rebuild` po flushi nic nepřegeneroval. Chybový
-        // fallback se ale nekešuje a příspěvek se nepočítá jako přebudovaný.
+        // The cache is filled even when the policy did not change. Without
+        // this, `wp texy cache rebuild` after a flush would regenerate
+        // nothing. The error fallback is not cached, though, and the post is
+        // not counted as rebuilt.
         $html = $this->tryRender($source, $policy, $locale, $config);
 
         if ($html === null) {
@@ -1296,11 +1312,12 @@ final class Plugin
     }
 
     /**
-     * Přebuduje cache všech Texy příspěvků.
+     * Rebuilds the cache of all Texy posts.
      *
-     * Vrací počet příspěvků, pro které je po rebuildu v cache platné HTML
-     * celého obsahu. Příspěvky, jejichž render selhal (fallback se
-     * nekešuje), se nepočítají — hlášení nesmí tvrdit opak.
+     * Returns the number of posts for which valid HTML for the whole content
+     * is in the cache after the rebuild. Posts whose render failed (the
+     * fallback is not cached) are not counted — the report must not claim
+     * otherwise.
      */
     public function rebuildCache(): int
     {
@@ -1341,10 +1358,11 @@ final class Plugin
     }
 
     /**
-     * Politika uživatele, který obsah právě ukládá.
+     * Policy of the user who is currently saving the content.
      *
-     * Filtr `wp_texy_policy` ji smí jen zúžit, stejně jako politiku autora;
-     * v kontextu dostane i `saver_id`, aby poznal, čí politiku zužuje.
+     * The `wp_texy_policy` filter may only narrow it, just like the author's
+     * policy; in the context it also gets `saver_id` so it knows whose policy
+     * it is narrowing.
      */
     private function saverPolicy(\WP_Post $post, int $saverId): Policy
     {
@@ -1356,7 +1374,7 @@ final class Plugin
     }
 
     /**
-     * Obsah bez autora (komentáře, popisy termínů) se řídí guest profilem.
+     * Content without an author (comments, term descriptions) follows the guest profile.
      */
     private function renderGuestContent(string $source): string
     {
@@ -1384,10 +1402,10 @@ final class Plugin
     }
 
     /**
-     * Render, který při chybě vrací null místo fallbacku.
+     * A render that returns null on error instead of the fallback.
      *
-     * Volající, kteří výsledek kešují, tak poznají úspěch od chyby
-     * a chybový fallback nikdy neuloží jako platné HTML.
+     * Callers that cache the result can thus tell success from error and
+     * never store the error fallback as valid HTML.
      */
     private function tryRender(string $source, Policy $policy, string $locale, RenderConfig $config): ?string
     {
@@ -1401,10 +1419,11 @@ final class Plugin
     }
 
     /**
-     * Excerpt se kešuje ve stejném záznamu jako plné HTML, jen s vlastní
-     * variantou otisku (včetně počtu slov). Bez cache by každý anonymní
-     * request na archiv znovu renderoval začátek zdroje; chybový
-     * fallback se jako úspěch nekešuje, stejně jako u plného obsahu.
+     * The excerpt is cached in the same record as the full HTML, only with
+     * its own fingerprint variant (including the word count). Without the
+     * cache every anonymous archive request would re-render the beginning of
+     * the source; the error fallback is not cached as a success, just like
+     * for the full content.
      */
     private function renderExcerptSafely(
         int $postId,
@@ -1437,7 +1456,7 @@ final class Plugin
         } catch (Throwable $error) {
             $this->logRenderError($error);
 
-            // Výpis nikdy nevypisuje celý zdroj, ani při chybě.
+            // The excerpt never outputs the whole source, not even on error.
             return Renderer::excerptFallback($source, $words);
         }
 
@@ -1449,7 +1468,7 @@ final class Plugin
     }
 
     /**
-     * Čtení cache nesmí shodit výstup; chyba znamená prostě cache miss.
+     * Reading the cache must not crash the output; an error simply means a cache miss.
      */
     private function cacheGet(int $postId, string $fingerprint): ?string
     {
@@ -1463,8 +1482,8 @@ final class Plugin
     }
 
     /**
-     * Zápis cache nesmí shodit výstup ani zahodit úspěšně vyrenderované
-     * HTML. Vrací, jestli je záznam skutečně uložený.
+     * Writing the cache must not crash the output or discard successfully
+     * rendered HTML. Returns whether the record is actually stored.
      */
     private function cachePut(int $postId, string $fingerprint, string $html): bool
     {
@@ -1501,7 +1520,7 @@ final class Plugin
     {
         if (defined('WP_DEBUG') && WP_DEBUG) {
             error_log(sprintf(
-                'WP Texy!: render selhal (%s): %s',
+                'WP Texy!: render failed (%s): %s',
                 $error::class,
                 $error->getMessage(),
             ));
@@ -1509,7 +1528,7 @@ final class Plugin
     }
 
     /**
-     * Aplikuje odebraný wptexturize na netexy obsah.
+     * Applies the removed wptexturize to non-Texy content.
      */
     private function applyRemovedTexturize(string $content): string
     {
@@ -1523,9 +1542,9 @@ final class Plugin
     }
 
     /**
-     * Doplní odebraný wpautop na prioritě 10, tedy po případném aktivním
-     * wptexturize. Obsah vykreslený přes Texy už odstavce má a wpautop
-     * nedostane.
+     * Applies the removed wpautop at priority 10, i.e. after any active
+     * wptexturize. Content rendered through Texy already has paragraphs and
+     * does not get wpautop.
      */
     public function applyRemovedWpautop(string $content): string
     {
@@ -1552,7 +1571,7 @@ final class Plugin
             ? (int) $_POST['post_ID']
             : 0;
 
-        // Nonce je vázaný na konkrétní příspěvek; bez ID jej nelze ověřit.
+        // The nonce is bound to a specific post; without an ID it cannot be verified.
         if ($postId <= 0 || !current_user_can('edit_post', $postId)) {
             return false;
         }
@@ -1579,7 +1598,7 @@ final class Plugin
     }
 
     /**
-     * Jsme na obrazovce editoru Texy post typu?
+     * Are we on the editor screen of a Texy post type?
      */
     private function isTexyEditorScreen(): bool
     {

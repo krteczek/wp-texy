@@ -92,6 +92,32 @@ final class RenderTest extends TestCase
     }
 
     #[Test]
+    public function guestCodeBlocksEscapeCode(): void
+    {
+        $fenced = $this->render(0, "```php\n<?php echo \"<script>alert(1)</script>\";\n```");
+        $delimited = $this->render(0, "/--code javascript\nconst x = \"</script>\";\n\\--");
+        $pre = $this->render(0, "/--pre\n<b>x</b>\n\\--");
+
+        self::assertStringContainsString('class="language-php"', $fenced);
+        self::assertStringContainsString('&lt;?php', $fenced);
+        self::assertStringContainsString('&lt;script&gt;', $fenced);
+        self::assertStringNotContainsString('<script>', $fenced);
+        self::assertStringContainsString('class="language-javascript"', $delimited);
+        self::assertStringContainsString('&lt;/script&gt;', $delimited);
+        self::assertStringNotContainsString('</script>', $delimited);
+        self::assertStringContainsString('&lt;b&gt;x&lt;/b&gt;', $pre);
+    }
+
+    #[Test]
+    public function guestDelimitedHtmlDoesNotPass(): void
+    {
+        $html = $this->render(0, "/--html\n<b>tučné</b>\n\\--");
+
+        self::assertStringNotContainsString('<b>tučné</b>', $html);
+        self::assertStringContainsString('&lt;b&gt;', $html);
+    }
+
+    #[Test]
     public function guestCannotUseTablesButAuthorCan(): void
     {
         $source = "| A | B\n|---|---\n| 1 | 2";

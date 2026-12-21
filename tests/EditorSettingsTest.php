@@ -45,7 +45,7 @@ final class EditorSettingsTest extends TestCase
     #[Test]
     public function contentEditorOnOtherTypeKeepsClassicEditor(): void
     {
-        \WpTexyStubs::$screen = (object) ['post_type' => 'page'];
+        \WpTexyStubs::$screen = (object) ['post_type' => 'product'];
 
         $settings = $this->plugin->texyEditorSettings($this->defaults(), 'content');
 
@@ -81,7 +81,7 @@ final class EditorSettingsTest extends TestCase
     #[Test]
     public function richEditIsKeptElsewhere(): void
     {
-        \WpTexyStubs::$screen = (object) ['post_type' => 'page'];
+        \WpTexyStubs::$screen = (object) ['post_type' => 'product'];
 
         self::assertTrue($this->plugin->disableRichEdit(true));
     }
@@ -89,10 +89,10 @@ final class EditorSettingsTest extends TestCase
     #[Test]
     public function settingsCanChangeTexyTypes(): void
     {
-        \WpTexyStubs::$screen = (object) ['post_type' => 'page'];
+        \WpTexyStubs::$screen = (object) ['post_type' => 'product'];
 
         $plugin = $this->plugin;
-        $plugin->settings()->update(['post_types' => ['post', 'page']]);
+        $plugin->settings()->update(['post_types' => ['post', 'product']]);
 
         $settings = $plugin->texyEditorSettings($this->defaults(), 'content');
 

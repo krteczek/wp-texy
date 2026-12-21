@@ -12,10 +12,10 @@ use function is_array;
 use function is_string;
 
 /**
- * Efektivní seznam Texy post typů.
+ * Effective list of Texy post types.
  *
- * Jediné místo, které kombinuje nastavení a filtr `wp_texy_post_types`.
- * Používá ho Plugin (editory, metabox, render) i veřejné API.
+ * The only place that combines the settings with the `wp_texy_post_types`
+ * filter. Used by Plugin (editors, metabox, rendering) and the public API.
  */
 final class PostTypes
 {

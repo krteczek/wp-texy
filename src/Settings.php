@@ -7,10 +7,11 @@ namespace WpTexy;
 use InvalidArgumentException;
 
 /**
- * Nastavení pluginu.
+ * Plugin settings.
  *
- * Výchozí hodnoty jsou v kódu, databáze drží jen odchylky. Nová verze
- * pluginu se tak projeví bez migrace a uložené nastavení nejde „rozbít“.
+ * Default values live in code; the database holds only deviations. A new
+ * plugin version therefore takes effect without migration, and stored
+ * settings cannot be "broken".
  */
 final class Settings
 {
@@ -18,9 +19,10 @@ final class Settings
 
     /** @var array<string, mixed> */
     public const DEFAULTS = [
-        'post_types' => ['post'],
+        'post_types' => ['post', 'page'],
+        // Comments are visitor content: opt-in, off by default.
         'comments' => false,
-        'terms' => false,
+        'terms' => true,
         'heading_top' => 2,
         'typography' => true,
         'hyphenation' => true,
@@ -67,7 +69,7 @@ final class Settings
     }
 
     /**
-     * Uloží jen odchylky od výchozích hodnot.
+     * Stores only deviations from the default values.
      *
      * @param array<string, mixed> $values
      */
@@ -103,7 +105,7 @@ final class Settings
         $decoded = json_decode($json, true);
 
         if (!is_array($decoded)) {
-            throw new InvalidArgumentException('Import není platný JSON objekt.');
+            throw new InvalidArgumentException('Import is not a valid JSON object.');
         }
 
         $this->update($decoded);
@@ -133,7 +135,7 @@ final class Settings
         return [
             'post_types' => $types === [] ? self::DEFAULTS['post_types'] : $types,
             'comments' => self::toBool($values['comments'] ?? false, false),
-            'terms' => self::toBool($values['terms'] ?? false, false),
+            'terms' => self::toBool($values['terms'] ?? true, true),
             'heading_top' => $headingTop,
             'typography' => self::toBool($values['typography'] ?? true, true),
             'hyphenation' => self::toBool($values['hyphenation'] ?? true, true),
@@ -142,7 +144,7 @@ final class Settings
     }
 
     /**
-     * Normalizuje boolean i z JSON importu (`0`, `"false"`, `"off"`…).
+     * Normalizes booleans, including from JSON import (`0`, `"false"`, `"off"`…).
      */
     private static function toBool(mixed $value, bool $default): bool
     {

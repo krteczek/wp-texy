@@ -83,6 +83,12 @@ final class ProfilesTest extends TestCase
 
         self::assertTrue($policy->syntaxEnabled('phrase/strong'));
         self::assertTrue($policy->syntaxEnabled('blockquote'));
+        self::assertTrue($policy->syntaxEnabled('fenced-code'));
+        self::assertTrue($policy->syntaxEnabled('blocks'));
+        self::assertTrue($policy->syntaxEnabled('block/code'));
+        self::assertTrue($policy->syntaxEnabled('block/pre'));
+        self::assertFalse($policy->syntaxEnabled('block/html'));
+        self::assertFalse($policy->syntaxEnabled('block/comment'));
         self::assertFalse($policy->syntaxEnabled('table'));
         self::assertFalse($policy->syntaxEnabled('image'));
         self::assertFalse($policy->syntaxEnabled('heading/surrounded'));

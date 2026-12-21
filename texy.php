@@ -16,24 +16,24 @@ defined('ABSPATH') || exit;
 define('WP_TEXY_VERSION', '0.1.0');
 
 /**
- * Verze veřejného API.
- * Jiné pluginy si podle ní ověřují kompatibilitu.
+ * Public API version.
+ * Other plugins use it to check compatibility.
  */
 define('WP_TEXY_API_VERSION', 1);
 
 define('WP_TEXY_FILE', __FILE__);
 define('WP_TEXY_DIR', plugin_dir_path(__FILE__));
 
-// Requirements.php musí zůstat kompatibilní s PHP 7.4,
-// protože se načítá ještě před kontrolou požadované verze PHP.
+// Requirements.php must stay compatible with PHP 7.4,
+// because it is loaded before the required PHP version is checked.
 require_once WP_TEXY_DIR . 'src/Compat/Requirements.php';
 
 (static function (): void {
     $problem = \WpTexy\Compat\Requirements::check(WP_TEXY_DIR);
 
     if ($problem !== null) {
-        // Plugin nenabootuje, ale uložený Texy zdroj se nesmí vypsat
-        // jako surové HTML: zůstane aspoň nouzový sanitizér.
+        // The plugin will not boot, but stored Texy source must not be output
+        // as raw HTML: at least the emergency sanitizer remains.
         \WpTexy\Compat\Requirements::registerEmergencySanitizer();
         \WpTexy\Compat\Requirements::report($problem);
         return;

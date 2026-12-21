@@ -1,4 +1,4 @@
-# Zdrojové soubory se nemají volat přímo z prohlížeče.
+# Source files must not be called directly from the browser.
 <IfModule mod_authz_core.c>
     Require all denied
 </IfModule>

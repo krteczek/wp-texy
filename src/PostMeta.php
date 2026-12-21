@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace WpTexy;
 
 /**
- * Příznak Texy u příspěvku.
+ * Texy flag on a post.
  *
- * Příznak je jediný zdroj pravdy pro render i pro vypnutí editorů.
- * Ukládá se při každém uložení (i jako 0), takže „chybí" znamená
- * starší obsah bez rozhodnutí, ne „není Texy" s nejasným původem.
+ * The flag is the single source of truth for rendering and for disabling
+ * the editors. It is stored on every save (even as 0), so "missing"
+ * means older content with no decision, not "not Texy" of unclear origin.
  */
 final class PostMeta
 {

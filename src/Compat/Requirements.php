@@ -7,27 +7,28 @@ namespace WpTexy\Compat;
 defined('ABSPATH') || exit;
 
 /**
- * Kontrola prostředí před spuštěním pluginu.
+ * Environment check before the plugin starts.
  *
- * Soubor musí zůstat kompatibilní s PHP 7.4, protože se načítá
- * ještě před kontrolou požadované verze PHP.
+ * The file must stay compatible with PHP 7.4 because it is loaded
+ * before the required PHP version is checked.
  *
- * Hlášky se překládají až při vykreslení notice (hook admin_notices),
- * protože dřívější volání __() spouští varování o brzkém načtení překladů.
+ * Messages are translated only when the notice is rendered (the
+ * admin_notices hook), because calling __() earlier triggers a warning
+ * about translations being loaded too early.
  */
 final class Requirements
 {
     public const MIN_PHP = '8.4';
 
-    /** Nejnižší podporovaná verze WordPressu. Starší se nepodporují a netestují. */
+    /** Lowest supported WordPress version. Older ones are neither supported nor tested. */
     public const MIN_WP = '7.0';
 
-    /** Jediná podporovaná hlavní verze WordPressu. Starší ani novější řady nejsou podporované. */
+    /** The only supported WordPress major version. Older and newer series are not supported. */
     public const SUPPORTED_WP_MAJOR = '7';
 
     /**
-     * Třída, podle které poznáme, že je knihovna Texy dostupná.
-     * Při prefixaci knihovny (Strauss) se změní zde a jinde se neupravuje nic.
+     * The class by which we tell that the Texy library is available.
+     * When the library is prefixed (Strauss) it changes here and nowhere else.
      */
     public const TEXY_CLASS = 'Texy\\Texy';
 
@@ -37,10 +38,10 @@ final class Requirements
     public const PROBLEM_TEXY   = 'texy';
 
     /**
-     * Ověří prostředí a pokud je v pořádku, načte vendor/autoload.php.
+     * Checks the environment and, if it is fine, loads vendor/autoload.php.
      *
-     * @param string $pluginDir Adresář pluginu včetně koncového lomítka.
-     * @return string|null Kód prvního nalezeného problému, nebo null.
+     * @param string $pluginDir Plugin directory including the trailing slash.
+     * @return string|null Code of the first problem found, or null.
      */
     public static function check(string $pluginDir): ?string
     {
@@ -48,8 +49,8 @@ final class Requirements
             return self::PROBLEM_PHP;
         }
 
-        // Podporovaná je pouze řada 7.x. Neznámá verze i jiná hlavní verze
-        // se berou jako nepodporované (fail closed).
+        // Only the 7.x series is supported. An unknown version or a
+        // different major version counts as unsupported (fail closed).
         $wpVersion = self::wordPressVersion();
 
         if (
@@ -75,8 +76,8 @@ final class Requirements
     }
 
     /**
-     * Číselná část verze WordPressu. Předvydání (7.1-beta2, 7.1-RC1) se
-     * porovnávají podle čísla, ne podle přípony.
+     * The numeric part of the WordPress version. Pre-releases (7.1-beta2,
+     * 7.1-RC1) are compared by number, not by suffix.
      */
     public static function wordPressVersion(): string
     {
@@ -90,20 +91,21 @@ final class Requirements
     }
 
     /**
-     * Nouzová ochrana uloženého Texy obsahu, když plugin nemůže nabootovat.
+     * Emergency protection of stored Texy content when the plugin cannot boot.
      *
-     * Texy zdroj se ukládá s obejitým KSES, takže bez pluginu by ho
-     * WordPress vypsal jako surové HTML (stored XSS). Dokud je plugin
-     * aktivní, i při nesplněných požadavcích proto registrujeme minimální
-     * sanitizér: obsah příspěvků s příznakem `_wp_texy = 1` projde
-     * standardním post KSES, excerpt stejně. Jsou-li v nastavení
-     * zapnuté Texy komentáře nebo popisy termínů, escapuje se i jejich
-     * HTML (v normálním režimu je guest profil escapuje také; bez
-     * pluginu by komentář uživatele s `unfiltered_html` prošel jako
-     * surové HTML). Zbytek pluginu se nenačítá.
+     * Texy source is stored with KSES bypassed, so without the plugin
+     * WordPress would output it as raw HTML (stored XSS). While the plugin
+     * is active, even when the requirements are not met we therefore
+     * register a minimal sanitizer: the content of posts flagged
+     * `_wp_texy = 1` goes through the standard post KSES, and so does the
+     * excerpt. If Texy comments or term descriptions are enabled in the
+     * settings, their HTML is escaped too (in normal operation the guest
+     * profile escapes it as well; without the plugin, a comment by a user
+     * with `unfiltered_html` would pass through as raw HTML). The rest of
+     * the plugin is not loaded.
      *
-     * Deaktivaci pluginu tím ošetřit nelze; ta je zdokumentovaná
-     * jako bezpečnostní riziko v readme.
+     * Plugin deactivation cannot be handled this way; it is documented
+     * as a security risk in the readme.
      */
     public static function registerEmergencySanitizer(): void
     {
@@ -111,14 +113,14 @@ final class Requirements
         add_filter('the_content_feed', array(__CLASS__, 'emergencyContent'), 5);
         add_filter('get_the_excerpt', array(__CLASS__, 'emergencyExcerpt'), 9, 2);
         add_filter('the_excerpt_rss', array(__CLASS__, 'emergencyExcerpt'), 9);
-        // Stejné priority jako v normálním režimu: před make_clickable
-        // a wpautop, které by jinak pracovaly nad surovým zdrojem.
+        // The same priorities as in normal operation: before make_clickable
+        // and wpautop, which would otherwise work on the raw source.
         add_filter('comment_text', array(__CLASS__, 'emergencyComment'), 8);
         add_filter('term_description', array(__CLASS__, 'emergencyTermDescription'), 9);
     }
 
     /**
-     * Sanitizuje obsah aktuálního příspěvku, je-li označený jako Texy.
+     * Sanitizes the current post's content if it is flagged as Texy.
      *
      * @param string $content
      * @return string
@@ -131,10 +133,10 @@ final class Requirements
     }
 
     /**
-     * Sanitizuje excerpt příspěvku označeného jako Texy.
+     * Sanitizes the excerpt of a post flagged as Texy.
      *
      * @param string $excerpt
-     * @param mixed  $post Příspěvek z filtru get_the_excerpt, jinak aktuální.
+     * @param mixed  $post Post from the get_the_excerpt filter, otherwise the current one.
      * @return string
      */
     public static function emergencyExcerpt($excerpt, $post = null)
@@ -147,7 +149,7 @@ final class Requirements
     }
 
     /**
-     * Escapuje HTML komentáře, jsou-li Texy komentáře zapnuté.
+     * Escapes comment HTML if Texy comments are enabled.
      *
      * @param string $commentText
      * @return string
@@ -158,7 +160,7 @@ final class Requirements
     }
 
     /**
-     * Escapuje HTML popisu termínu, jsou-li Texy popisy zapnuté.
+     * Escapes term description HTML if Texy descriptions are enabled.
      *
      * @param string $description
      * @return string
@@ -169,11 +171,11 @@ final class Requirements
     }
 
     /**
-     * Guest obsah (komentáře, termíny) se v normálním režimu renderuje
-     * guest profilem, který surové HTML escapuje. Nouzově proto stačí
-     * escapovat; Texy syntaxe se ukáže jako zdroj. Bez zapnutého
-     * nastavení se obsah nechává být — pak platí běžné chování
-     * WordPressu, ne Texy.
+     * Guest content (comments, terms) is rendered in normal operation
+     * with the guest profile, which escapes raw HTML. In an emergency,
+     * escaping is therefore enough; the Texy syntax shows as source.
+     * Without the setting enabled the content is left alone — then the
+     * usual WordPress behavior applies, not Texy.
      *
      * @param mixed $content
      * @param string $setting
@@ -189,9 +191,9 @@ final class Requirements
     }
 
     /**
-     * Čte nastavení přímo z option; Settings třída nemusí být načtená.
-     * Uložené hodnoty prošly sanitizací na bool, ručně zapsané tvary
-     * se berou stejně jako v Settings::toBool().
+     * Reads the settings directly from the option; the Settings class
+     * may not be loaded. Stored values were sanitized to bool; manually
+     * written forms are treated the same as in Settings::toBool().
      *
      * @param string $key
      * @return bool
@@ -240,8 +242,8 @@ final class Requirements
             return $content;
         }
 
-        // Heslem chráněný příspěvek posílá do filtru formulář od WordPressu,
-        // ne uložený zdroj; ten se sanitizovat nesmí.
+        // A password-protected post sends the WordPress form into the
+        // filter, not the stored source; that must not be sanitized.
         if (function_exists('post_password_required') && post_password_required($post)) {
             return $content;
         }
@@ -254,14 +256,26 @@ final class Requirements
     }
 
     /**
-     * Zobrazí v administraci chybovou hlášku
-     * jen uživatelům, kteří mohou spravovat pluginy.
+     * Shows an error notice in the admin
+     * only to users who can manage plugins.
      */
     public static function report(string $problem): void
     {
         $notice = static function () use ($problem): void {
             if (!current_user_can('activate_plugins')) {
                 return;
+            }
+
+            // The plugin did not boot, so Plugin::loadTextdomain() did not load
+            // the text domain. For a ZIP install outside WordPress.org we load
+            // the bundled translation here; admin_notices runs after init, so
+            // this is not loading translations too early.
+            if (function_exists('load_plugin_textdomain') && function_exists('plugin_basename')) {
+                load_plugin_textdomain(
+                    'wp-texy',
+                    false,
+                    dirname(dirname(dirname(plugin_basename(__FILE__)))) . '/languages'
+                );
             }
 
             printf(

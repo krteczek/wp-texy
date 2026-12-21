@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Sestaví instalační ZIP z produkčního vendor/.
+ * Builds the installable ZIP from the production vendor/.
  *
  * Before anything is written, the script validates all required inputs and
  * that the vendor tree contains no development requirements. The archive is
@@ -56,7 +56,7 @@ function copyTree(string $source, string $target, array $excludeTopLevel = []): 
     $target = rtrim($target, '/\\');
 
     if (!is_dir($target) && !mkdir($target, 0777, true) && !is_dir($target)) {
-        fail('Nelze vytvořit adresář ' . $target);
+        fail('Cannot create directory ' . $target);
     }
 
     $iterator = new RecursiveIteratorIterator(
@@ -75,20 +75,20 @@ function copyTree(string $source, string $target, array $excludeTopLevel = []): 
 
         if ($item->isDir()) {
             if (!is_dir($destination) && !mkdir($destination, 0777, true) && !is_dir($destination)) {
-                fail('Nelze vytvořit adresář ' . $destination);
+                fail('Cannot create directory ' . $destination);
             }
 
             continue;
         }
 
         if (!copy($item->getPathname(), $destination)) {
-            fail('Nelze zkopírovat ' . $item->getPathname());
+            fail('Cannot copy ' . $item->getPathname());
         }
     }
 }
 
 /**
- * Do produkčního archivu nesmějí proniknout dočasné debug soubory.
+ * Temporary debug files must not slip into the production archive.
  *
  * @param array<string, string> $files Map of archive path => source path.
  */
@@ -98,7 +98,7 @@ function validateArchiveFiles(array $files): void
         $basename = strtolower(basename(str_replace('\\', '/', $name)));
 
         if ($basename === 'debug.php' || str_ends_with($basename, '.log')) {
-            fail('ZIP by obsahoval debug soubor: ' . $name);
+            fail('ZIP would contain a debug file: ' . $name);
         }
     }
 }
@@ -120,7 +120,7 @@ function writeDeterministicZip(string $path, array $files): void
         $data = file_get_contents($source);
 
         if ($data === false) {
-            fail('Nelze přečíst ' . $source);
+            fail('Cannot read ' . $source);
         }
 
         $crc = crc32($data);
@@ -182,7 +182,7 @@ function writeDeterministicZip(string $path, array $files): void
     );
 
     if (file_put_contents($path, $body) === false) {
-        fail('Nelze zapsat ' . $path);
+        fail('Cannot write ' . $path);
     }
 }
 
@@ -203,31 +203,31 @@ function validateInputs(string $root): void
 
     foreach ($files as $file) {
         if (!is_file($root . '/' . $file)) {
-            fail('Chybí povinný soubor: ' . $file);
+            fail('Missing required file: ' . $file);
         }
     }
 
     foreach (['src', 'languages', 'vendor'] as $directory) {
         if (!is_dir($root . '/' . $directory)) {
-            fail('Chybí povinný adresář: ' . $directory);
+            fail('Missing required directory: ' . $directory);
         }
     }
 
     $installedFile = $root . '/vendor/composer/installed.php';
 
     if (!is_file($installedFile)) {
-        fail('Chybí vendor/composer/installed.php; spusť composer install --no-dev.');
+        fail('Missing vendor/composer/installed.php; run composer install --no-dev.');
     }
 
     $installed = require $installedFile;
 
     if (!is_array($installed) || !isset($installed['versions']) || !is_array($installed['versions'])) {
-        fail('vendor/composer/installed.php nemá očekávanou strukturu.');
+        fail('vendor/composer/installed.php does not have the expected structure.');
     }
 
     foreach ($installed['versions'] as $name => $package) {
         if (is_array($package) && ($package['dev_requirement'] ?? false) === true) {
-            fail('vendor/ obsahuje vývojovou závislost: ' . $name . '. Spusť composer install --no-dev.');
+            fail('vendor/ contains a development dependency: ' . $name . '. Run composer install --no-dev.');
         }
     }
 }
@@ -238,12 +238,12 @@ function buildArchive(string $root, string $tempDir): string
     $zipPath = $tempDir . '/wp-texy.zip';
 
     if (!mkdir($stageDir, 0777, true) && !is_dir($stageDir)) {
-        fail('Nelze vytvořit ' . $stageDir);
+        fail('Cannot create ' . $stageDir);
     }
 
     foreach (['texy.php', 'uninstall.php', 'index.php', 'readme.txt', 'LICENSE', 'CHANGELOG.md'] as $file) {
         if (!copy($root . '/' . $file, $stageDir . '/' . $file)) {
-            fail('Nelze zkopírovat ' . $file);
+            fail('Cannot copy ' . $file);
         }
     }
 
@@ -256,7 +256,7 @@ function buildArchive(string $root, string $tempDir): string
     }
 
     if (!is_file($stageDir . '/vendor/autoload.php')) {
-        fail('Staging neobsahuje vendor/autoload.php.');
+        fail('Staging does not contain vendor/autoload.php.');
     }
 
     $files = [];
@@ -277,14 +277,14 @@ function buildArchive(string $root, string $tempDir): string
     writeDeterministicZip($zipPath, $files);
 
     if (!class_exists(PharData::class)) {
-        fail('PHP rozšíření Phar není dostupné pro ověření ZIPu.');
+        fail('The Phar PHP extension is not available for ZIP verification.');
     }
 
     $verify = new PharData($zipPath);
 
     foreach (['wp-texy/vendor/autoload.php', 'wp-texy/vendor/texy/texy/src/Texy.php', 'wp-texy/texy.php', 'wp-texy/uninstall.php'] as $required) {
         if (!$verify->offsetExists($required)) {
-            fail('ZIP neobsahuje ' . $required);
+            fail('ZIP does not contain ' . $required);
         }
     }
 
@@ -300,25 +300,25 @@ function main(string $root, string $buildDir, string $zipPath): void
     validateInputs($root);
 
     if (file_exists($buildDir) && !is_dir($buildDir)) {
-        fail('build/ existuje, ale není adresář.');
+        fail('build/ exists but is not a directory.');
     }
 
     $tempDir = $root . '/.build-tmp-' . bin2hex(random_bytes(6));
 
     if (!mkdir($tempDir, 0777, true) && !is_dir($tempDir)) {
-        fail('Nelze vytvořit dočasný adresář.');
+        fail('Cannot create a temporary directory.');
     }
 
     $tempZip = buildArchive($root, $tempDir);
 
     if (!is_dir($buildDir) && !mkdir($buildDir, 0777, true) && !is_dir($buildDir)) {
-        fail('Nelze vytvořit build/.');
+        fail('Cannot create build/.');
     }
 
-    // rename() nahradí existující cíl atomicky (POSIX i Windows).
-    // Při selhání zůstane původní ZIP nedotčený.
+    // rename() replaces an existing target atomically (POSIX and Windows).
+    // On failure, the original ZIP remains untouched.
     if (!rename($tempZip, $zipPath)) {
-        fail('Nelze nahradit výsledný ZIP.');
+        fail('Cannot replace the resulting ZIP.');
     }
 
     $oldStage = $buildDir . '/wp-texy';
@@ -330,8 +330,8 @@ function main(string $root, string $buildDir, string $zipPath): void
     removeTree($tempDir);
     $tempDir = null;
 
-    echo 'Vytvořeno: ' . $zipPath . PHP_EOL;
-    echo 'Velikost: ' . number_format((int) filesize($zipPath)) . " B\n";
+    echo 'Created: ' . $zipPath . PHP_EOL;
+    echo 'Size: ' . number_format((int) filesize($zipPath)) . " B\n";
 }
 
 register_shutdown_function(static function () use (&$tempDir): void {

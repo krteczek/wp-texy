@@ -1,8 +1,8 @@
 <?php
 
 /**
- * Konstanty, které v WordPressu definuje hlavní soubor pluginu.
- * Slouží jen pro statickou analýzu.
+ * Constants that the main plugin file defines in WordPress.
+ * Used only for static analysis.
  */
 
 define('ABSPATH', __DIR__ . '/');

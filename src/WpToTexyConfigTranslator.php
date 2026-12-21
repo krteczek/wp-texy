@@ -9,37 +9,39 @@ use LogicException;
 use Texy\Texy;
 
 /**
- * Převádí nastavení a oprávnění WordPressu
- * do konfigurace Texy 4.x.
+ * Translates WordPress settings and permissions
+ * into Texy 4.x configuration.
  *
- * Postup:
- * 1. getWordPressConfig() – získá nastavení WordPressu (kontext + autor).
- * 2. translate()         – převede nastavení do konfigurace Texy.
- * 3. setTexyConfig()     – nastaví konfiguraci konkrétní Texy instance.
+ * Steps:
+ * 1. getWordPressConfig() – fetches WordPress settings (context + author).
+ * 2. translate()         – translates the settings into Texy configuration.
+ * 3. setTexyConfig()     – applies the configuration to a Texy instance.
  *
- * Kontext (`post`, `comment`, …) určuje, který KSES whitelist se použije.
- * Autor určuje, zda platí `unfiltered_html`. Bez autora se použije
- * aktuální uživatel; v renderu se vždy předává autor obsahu.
+ * The context (`post`, `comment`, …) determines which KSES whitelist is
+ * used. The author determines whether `unfiltered_html` applies. Without an
+ * author, the current user is used; at render time the content author is
+ * always passed.
  */
 final class WpToTexyConfigTranslator
 {
     /**
-     * Značky, které v Texy obsahu netrusted autora nemají co dělat.
+     * Tags that have no business in a non-trusted author's Texy content.
      *
-     * Formulářové prvky KSES povolí (jsou součástí
-     * `wp_kses_allowed_html('post')`), ale v Texy zdroji jsou téměř
-     * vždy chyba. Zbytek výchozí KSES whitelist nemá; kdyby ho filtr
-     * `wp_kses_allowed_html` přidal, Texy u těchto značek nekontroluje
-     * hodnoty atributů protokolem jako KSES (`<object data>`,
-     * `<iframe srcdoc>`, `<meta http-equiv="refresh">`…), takže by
-     * prošly bez hodnotových kontrol. Proto se nepřenášejí nikdy.
+     * KSES allows form elements (they are part of
+     * `wp_kses_allowed_html('post')`), but in Texy source they are almost
+     * always a mistake. The rest are not in the default KSES whitelist; if
+     * the `wp_kses_allowed_html` filter added them, Texy does not check
+     * attribute values by protocol for these tags the way KSES does
+     * (`<object data>`, `<iframe srcdoc>`, `<meta http-equiv="refresh">`…),
+     * so they would pass without value checks. They are therefore never
+     * carried over.
      */
     private const FORBIDDEN_TAGS = [
-        // Formuláře.
+        // Forms.
         'form', 'input', 'textarea', 'button', 'select', 'option',
         'optgroup', 'fieldset', 'legend', 'label', 'datalist', 'output',
         'keygen', 'isindex',
-        // Aktivní a vložený obsah, přesměrování, cizí dokumenty.
+        // Active and embedded content, redirects, foreign documents.
         'script', 'style', 'iframe', 'object', 'embed', 'applet',
         'meta', 'link', 'base', 'frame', 'frameset', 'portal',
         'fencedframe', 'svg', 'math', 'template', 'noscript', 'title',
@@ -47,19 +49,20 @@ final class WpToTexyConfigTranslator
     ];
 
     /**
-     * Atributy, které netrusted autor nesmí zapsat ani přes surové HTML.
+     * Attributes a non-trusted author must not write even via raw HTML.
      *
-     * `allowedClasses`/`allowedStyles = false` v Texy hlídá jen modifikátory
-     * syntaxe, ne atributy v surovém HTML. Bez tohoto zákazu by autor mohl
-     * libovolným `style` překrýt rozhraní webu a libovolným `id`/`class`
-     * napodobit prvky administrace, i když mu WordPress `style` hodnotově
-     * filtruje a Texy politika třídy a styly zakazuje.
+     * `allowedClasses`/`allowedStyles = false` in Texy guards only syntax
+     * modifiers, not attributes in raw HTML. Without this ban, an author
+     * could overlay the site interface with arbitrary `style` and mimic
+     * admin elements with arbitrary `id`/`class`, even though WordPress
+     * filters `style` values and the Texy policy forbids classes and styles.
      *
-     * Zbytek jsou atributy, jejichž hodnoty Texy nekontroluje protokolem
-     * jako KSES: `srcdoc` nese celý HTML dokument, `poster`/`data` a
-     * další URL atributy by prošly i s `javascript:`/`data:` schématem
-     * a `formaction`/`ping`/`action` míří mimo obsah příspěvku.
-     * `href`/`src` tu nejsou: ty Texy URL politika kontroluje.
+     * The rest are attributes whose values Texy does not check by protocol
+     * the way KSES does: `srcdoc` carries a whole HTML document,
+     * `poster`/`data` and other URL attributes would pass even with a
+     * `javascript:`/`data:` scheme, and `formaction`/`ping`/`action` point
+     * outside the post content. `href`/`src` are not here: the Texy URL
+     * policy checks those.
      */
     private const FORBIDDEN_ATTRIBUTES = [
         'class', 'id', 'style',
@@ -70,23 +73,23 @@ final class WpToTexyConfigTranslator
     ];
 
     /**
-     * Získá oprávnění autora a seznam povolených HTML značek
-     * pro daný KSES kontext.
+     * Fetches the author's permissions and the list of allowed HTML tags
+     * for the given KSES context.
      *
      * @return array{unfiltered_html: bool, allowed_html: array<string, mixed>}
      */
     public function getWordPressConfig(?int $userId = null, string $context = 'post'): array
     {
         if (!function_exists('wp_kses_allowed_html')) {
-            throw new LogicException('WordPress API není dostupné.');
+            throw new LogicException('WordPress API is not available.');
         }
 
         if ($userId === null && !function_exists('current_user_can')) {
-            throw new LogicException('WordPress API není dostupné.');
+            throw new LogicException('WordPress API is not available.');
         }
 
         if ($userId !== null && !function_exists('user_can')) {
-            throw new LogicException('WordPress API není dostupné.');
+            throw new LogicException('WordPress API is not available.');
         }
 
         $unfilteredHtml = $userId === null
@@ -100,10 +103,10 @@ final class WpToTexyConfigTranslator
     }
 
     /**
-     * Přeloží konfiguraci WordPressu do konfigurace Texy.
+     * Translates WordPress configuration into Texy configuration.
      *
-     * `allowedSyntax` je jen doplněk pro `setTexyConfig()` (surové HTML);
-     * profilovou mapu syntaxí sestavuje `Profiles` podle capability.
+     * `allowedSyntax` is only a supplement for `setTexyConfig()` (raw HTML);
+     * the profile syntax map is built by `Profiles` based on capability.
      *
      * @param array<string, mixed> $wordpressConfig
      * @return array{
@@ -120,7 +123,7 @@ final class WpToTexyConfigTranslator
             || !is_bool($wordpressConfig['unfiltered_html'])
         ) {
             throw new InvalidArgumentException(
-                'Chybí platná informace o oprávnění unfiltered_html.',
+                'Missing valid information about the unfiltered_html permission.',
             );
         }
 
@@ -129,12 +132,12 @@ final class WpToTexyConfigTranslator
             || !is_array($wordpressConfig['allowed_html'])
         ) {
             throw new InvalidArgumentException(
-                'Chybí platný seznam povoleného HTML.',
+                'Missing a valid list of allowed HTML.',
             );
         }
 
-        // Uživatel s unfiltered_html může používat libovolné HTML
-        // a WordPress mu třídy ani styly neomezuje.
+        // A user with unfiltered_html may use arbitrary HTML,
+        // and WordPress does not restrict their classes or styles.
         if ($wordpressConfig['unfiltered_html']) {
             $allowedTags = true;
             $allowedClasses = true;
@@ -156,7 +159,8 @@ final class WpToTexyConfigTranslator
     }
 
     /**
-     * Vrátí jen seznam povolených HTML značek pro daný kontext a autora.
+     * Returns only the list of allowed HTML tags for the given context
+     * and author.
      *
      * @return bool|array<string, bool|list<string>>
      */
@@ -168,27 +172,28 @@ final class WpToTexyConfigTranslator
     }
 
     /**
-     * Povolené HTML značky pro autora bez `unfiltered_html`.
+     * Allowed HTML tags for an author without `unfiltered_html`.
      *
-     * Na rozdíl od allowedTagsFor() se neptá žádného konkrétního uživatele;
-     * slouží jako strop profilu `author` při kontrole uloženého snapshotu.
+     * Unlike allowedTagsFor(), it does not ask about any specific user;
+     * it serves as the ceiling of the `author` profile when checking a
+     * stored snapshot.
      *
      * @return array<string, list<string>>
      */
     public function allowedTagsWithoutUnfilteredHtml(string $context = 'post'): array
     {
         if (!function_exists('wp_kses_allowed_html')) {
-            throw new LogicException('WordPress API není dostupné.');
+            throw new LogicException('WordPress API is not available.');
         }
 
         return $this->translateAllowedTags(wp_kses_allowed_html($context));
     }
 
     /**
-     * Nastaví přeloženou konfiguraci do Texy instance.
+     * Applies the translated configuration to a Texy instance.
      *
-     * Neznámá syntaxe je chyba, ne tiché ignorování: překlep v profilu
-     * by jinak znamenal, že se „nic nestalo“.
+     * An unknown syntax is an error, not silently ignored: a typo in a
+     * profile would otherwise mean that "nothing happened".
      *
      * @param array{
      *     allowedTags: bool|array<string, bool|list<string>>,
@@ -206,24 +211,24 @@ final class WpToTexyConfigTranslator
                 && !is_array($texyConfig['allowedTags'])
             )
         ) {
-            throw new InvalidArgumentException('Neplatná konfigurace allowedTags.');
+            throw new InvalidArgumentException('Invalid allowedTags configuration.');
         }
 
         if (isset($texyConfig['allowedSyntax'])) {
             if (!is_array($texyConfig['allowedSyntax'])) {
-                throw new InvalidArgumentException('Neplatná konfigurace allowedSyntax.');
+                throw new InvalidArgumentException('Invalid allowedSyntax configuration.');
             }
 
             foreach ($texyConfig['allowedSyntax'] as $key => $value) {
                 if (!is_string($key) || !is_bool($value)) {
                     throw new InvalidArgumentException(
-                        'Položka allowedSyntax musí být typu syntaxe => bool.',
+                        'An allowedSyntax entry must be of type syntax => bool.',
                     );
                 }
 
                 if (!array_key_exists($key, $texy->allowedSyntax)) {
                     throw new InvalidArgumentException(sprintf(
-                        'Neznámá Texy syntaxe "%s".',
+                        'Unknown Texy syntax "%s".',
                         $key,
                     ));
                 }
@@ -233,13 +238,13 @@ final class WpToTexyConfigTranslator
         }
 
         $texy->htmlPolicy->allowedTags = $texyConfig['allowedTags'];
-        // Chybějící pravidla se zavírají, nikdy neotvírají.
+        // Missing rules close, never open.
         $texy->htmlPolicy->allowedClasses = $texyConfig['allowedClasses'] ?? false;
         $texy->htmlPolicy->allowedStyles = $texyConfig['allowedStyles'] ?? false;
     }
 
     /**
-     * Provede celý proces: WordPress → překlad → Texy.
+     * Runs the whole process: WordPress → translation → Texy.
      */
     public function configure(Texy $texy, string $context = 'post', ?int $userId = null): void
     {
@@ -251,13 +256,14 @@ final class WpToTexyConfigTranslator
     }
 
     /**
-     * Přeloží seznam povolených HTML značek a atributů.
+     * Translates the list of allowed HTML tags and attributes.
      *
-     * Pozor na opačnou sémantiku hodnoty `true`: ve WordPress KSES znamená
-     * `'b' => true` značku bez atributů, v Texy `allowedTags` naopak značku
-     * se všemi atributy. Překlad proto `true` převádí na prázdný seznam
-     * a globální `'*' => true` zahazuje úplně; jinak by prošel například
-     * `<b onclick="...">` z kontextu `comment`.
+     * Beware the opposite semantics of the value `true`: in WordPress KSES,
+     * `'b' => true` means a tag without attributes, while in Texy
+     * `allowedTags` it means a tag with all attributes. The translation
+     * therefore converts `true` to an empty list and discards a global
+     * `'*' => true` entirely; otherwise, for example, `<b onclick="...">`
+     * from the `comment` context would pass.
      *
      * @param array<array-key, mixed> $allowedHtml
      * @return array<string, list<string>>
@@ -266,7 +272,7 @@ final class WpToTexyConfigTranslator
     {
         $translated = [];
 
-        // Globální atributy, které platí pro všechny značky.
+        // Global attributes that apply to all tags.
         if (isset($allowedHtml['*'])) {
             $globalAttributes = $this->translateAttributes($allowedHtml['*']);
 
@@ -294,12 +300,12 @@ final class WpToTexyConfigTranslator
     }
 
     /**
-     * Přeloží atributy jedné HTML značky.
+     * Translates the attributes of a single HTML tag.
      *
-     * WordPress může u atributu definovat také konkrétní
-     * povolené hodnoty. Ty Texy allowedTags neumí vyjádřit,
-     * proto takové atributy nepovolujeme. Hodnota `true` u celé značky
-     * znamená ve WordPressu „bez atributů“, tedy prázdný seznam.
+     * WordPress can also define specific allowed values for an attribute.
+     * Texy allowedTags cannot express those, so such attributes are not
+     * allowed. The value `true` for a whole tag means "without attributes"
+     * in WordPress, i.e. an empty list.
      *
      * @return list<string>
      */
@@ -316,8 +322,8 @@ final class WpToTexyConfigTranslator
                 is_string($attribute)
                 && preg_match('/^[a-z][a-z0-9:_-]*$/D', $attribute) === 1
                 && !in_array($attribute, self::FORBIDDEN_ATTRIBUTES, true)
-                // Atributy on* jsou obsluhy událostí; netrusted autor je
-                // nesmí dostat ani tehdy, když je filtr do KSES přidá.
+                // on* attributes are event handlers; a non-trusted author
+                // must not get them even if a filter adds them to KSES.
                 && !str_starts_with($attribute, 'on')
                 && $allowed === true
             ) {

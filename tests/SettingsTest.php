@@ -21,22 +21,23 @@ final class SettingsTest extends TestCase
     {
         $settings = new Settings();
 
-        self::assertSame(['post'], $settings->postTypes());
+        self::assertSame(['post', 'page'], $settings->postTypes());
         self::assertSame(2, $settings->get('heading_top'));
         self::assertSame(55, $settings->get('excerpt_words'));
         self::assertTrue($settings->get('typography'));
         self::assertFalse($settings->get('comments'));
-        self::assertFalse($settings->get('terms'));
+        self::assertTrue($settings->get('terms'));
+        self::assertTrue($settings->get('hyphenation'));
     }
 
     #[Test]
-    public function commentsAndTermsCanBeEnabled(): void
+    public function commentsAndTermsCanBeToggledSeparately(): void
     {
         $settings = new Settings();
-        $settings->update(['comments' => true, 'terms' => true]);
+        $settings->update(['comments' => true, 'terms' => false]);
 
         self::assertTrue($settings->get('comments'));
-        self::assertTrue($settings->get('terms'));
+        self::assertFalse($settings->get('terms'));
     }
 
     #[Test]
@@ -68,7 +69,7 @@ final class SettingsTest extends TestCase
         $settings = new Settings();
         $settings->update(['post_types' => []]);
 
-        self::assertSame(['post'], $settings->postTypes());
+        self::assertSame(['post', 'page'], $settings->postTypes());
     }
 
     #[Test]

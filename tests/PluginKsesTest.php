@@ -48,12 +48,12 @@ final class PluginKsesTest extends TestCase
     #[Test]
     public function ksesIsNotDisabledForNonTexyPostType(): void
     {
-        $this->post('page');
+        $this->post('product');
         $_POST = [
             '_wp_texy' => '1',
             'wp_texy_nonce' => 'nonce',
             'post_ID' => '10',
-            'post_type' => 'page',
+            'post_type' => 'product',
         ];
 
         $this->plugin->maybeDisableKses();

@@ -127,7 +127,7 @@ final class ApiTest extends TestCase
         self::assertSame('cs_CZ', $config['locale']);
         self::assertTrue($config['is_texy']);
         self::assertIsArray($config['allowed_syntax']);
-        self::assertSame(['post'], $config['post_types']);
+        self::assertSame(['post', 'page'], $config['post_types']);
     }
 
     #[Test]

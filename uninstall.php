@@ -3,14 +3,14 @@
 declare(strict_types=1);
 
 /**
- * Úklid při smazání pluginu přes administraci.
- * Obsah příspěvků a komentářů se nemaže (je uložen jako zdrojový Texy text).
+ * Cleanup when the plugin is deleted through the admin.
+ * Post and comment content is not deleted (it is stored as Texy source text).
  */
 
 defined('WP_UNINSTALL_PLUGIN') || exit;
 
 /**
- * Uklidí data jednoho webu.
+ * Cleans up the data of a single site.
  */
 $cleanup = static function (): void {
     // Options
@@ -34,7 +34,7 @@ if (is_multisite() && function_exists('is_plugin_active_for_network')) {
 }
 
 if (is_multisite() && $networkActive) {
-    // Network aktivace: data mají zmizet ze všech webů sítě.
+    // Network activation: data must disappear from every site in the network.
     $siteIds = get_sites([
         'fields' => 'ids',
         'number' => 0,
@@ -46,6 +46,6 @@ if (is_multisite() && $networkActive) {
         restore_current_blog();
     }
 } else {
-    // Běžná odinstalace řeší jen aktuální web, i na multisite.
+    // A regular uninstall handles only the current site, even on multisite.
     $cleanup();
 }

@@ -7,38 +7,40 @@ namespace WpTexy;
 use Texy\Texy;
 
 /**
- * Cache vykresleného HTML.
+ * Cache of rendered HTML.
  *
- * Cache je jen optimalizace: klíč obsahuje zdroj, politiku, locale,
- * konfiguraci, verzi enginu i „epochu“ (tu zvedá změna nastavení nebo
- * upgrade). Bez shody otisku se HTML nikdy nepoužije.
+ * The cache is only an optimization: the key includes the source, policy,
+ * locale, configuration, engine version and the "epoch" (bumped by a
+ * settings change or an upgrade). Without a fingerprint match the HTML
+ * is never used.
  *
- * Záznam (jedno meta) drží několik slotů otisk => HTML: celý obsah,
- * stránka po <!--nextpage-->, detail s kotvou <!--more--> i excerpt
- * mají každý svůj otisk a nesmí se navzájem přepisovat (thrash).
- * Při souběžných
- * zápisech zůstane celý záznam jedné generace; nejhůř se ztratí slot,
- * nikdy se nepoužije HTML patřící k jinému otisku.
+ * The record (a single meta) holds several fingerprint => HTML slots:
+ * the full content, a page after <!--nextpage-->, the detail view with
+ * the <!--more--> anchor and the excerpt each have their own fingerprint
+ * and must not overwrite each other (thrash). With concurrent writes the
+ * whole record stays from a single generation; at worst a slot is lost,
+ * HTML belonging to another fingerprint is never used.
  */
 final class Cache
 {
     public const HTML_META = '_wp_texy_html';
 
-    /** Samostatný otisk ze starších verzí; zůstal jen kvůli úklidu. */
+    /** Separate fingerprint from older versions; kept only for cleanup. */
     public const LEGACY_FINGERPRINT_META = '_wp_texy_html_fingerprint';
 
     public const EPOCH_OPTION = 'wp_texy_cache_epoch';
 
     /**
-     * Verze formátu cache. Změna invaliduje i otisky vytvořené starší verzí
-     * pluginu (4: více slotů otisk => HTML v jednom záznamu).
+     * Cache format version. Changing it also invalidates fingerprints
+     * created by an older plugin version (4: multiple fingerprint => HTML
+     * slots in a single record).
      */
     private const FORMAT = 4;
 
-    /** Kolik segmentů jednoho příspěvku se drží (celek, stránky, detail, excerpt). */
+    /** How many segments of one post are kept (full content, pages, detail, excerpt). */
     private const MAX_ENTRIES = 6;
 
-    /** Strop velikosti záznamu; větší HTML se prostě nekešuje. */
+    /** Record size cap; larger HTML is simply not cached. */
     private const MAX_RECORD_BYTES = 1048576;
 
     public function fingerprint(
@@ -61,8 +63,9 @@ final class Cache
             'syntax:' . $syntaxFingerprint,
         ];
 
-        // Varianta odlišuje excerpt od plného HTML téhož zdroje;
-        // prázdná varianta drží otisky plného obsahu beze změny.
+        // The variant distinguishes the excerpt from the full HTML of the
+        // same source; an empty variant keeps full-content fingerprints
+        // unchanged.
         if ($variant !== '') {
             $parts[] = 'variant:' . $variant;
         }
@@ -84,7 +87,7 @@ final class Cache
     }
 
     /**
-     * Otisk naposledy uloženého slotu (pro diagnostiku a testy).
+     * Fingerprint of the most recently stored slot (for diagnostics and tests).
      */
     public function storedFingerprint(int $postId): ?string
     {
@@ -94,7 +97,7 @@ final class Cache
     }
 
     /**
-     * Otisky všech uložených slotů (pro diagnostiku a testy).
+     * Fingerprints of all stored slots (for diagnostics and tests).
      *
      * @return list<string>
      */
@@ -113,21 +116,21 @@ final class Cache
         unset($entries[$fingerprint]);
         $entries[$fingerprint] = $html;
 
-        // Nejstarší sloty vypadnou první; záznam nesmí nafouknout post meta.
+        // The oldest slots drop out first; the record must not bloat post meta.
         while (count($entries) > self::MAX_ENTRIES || $this->entriesBytes($entries) > self::MAX_RECORD_BYTES) {
             unset($entries[array_key_first($entries)]);
         }
 
         $record = json_encode(['e' => $entries]);
 
-        // Nevalidní UTF-8 json_encode odmítne; takové HTML se nekešuje.
+        // json_encode rejects invalid UTF-8; such HTML is not cached.
         if ($record === false) {
             return;
         }
 
-        // Jedno meta = jeden zápis: sloty nemohou patřit k různým generacím.
-        // update_post_meta() hodnotu unslashuje (update_metadata() volá wp_unslash()),
-        // takže bez wp_slash() by záznam přišel o backslashe.
+        // One meta = one write: slots cannot belong to different generations.
+        // update_post_meta() unslashes the value (update_metadata() calls
+        // wp_unslash()), so without wp_slash() the record would lose backslashes.
         update_post_meta($postId, self::HTML_META, wp_slash($record));
     }
 
@@ -171,7 +174,7 @@ final class Cache
 
     public function bumpEpoch(): void
     {
-        // Monotónní i při dvou změnách v téže sekundě nebo po posunu času zpět.
+        // Monotonic even with two changes in the same second or after the clock moves back.
         $next = max(time(), (int) $this->epoch() + 1);
 
         update_option(self::EPOCH_OPTION, (string) $next, false);
@@ -195,7 +198,7 @@ final class Cache
     }
 
     /**
-     * Smaže vykreslené HTML všem Texy příspěvkům.
+     * Deletes the rendered HTML of all Texy posts.
      */
     public function flushAll(): int
     {
@@ -209,7 +212,7 @@ final class Cache
     }
 
     /**
-     * Sloty uloženého záznamu; poškozený nebo starší formát = prázdná cache.
+     * Slots of the stored record; a corrupted or older format = empty cache.
      *
      * @return array<string, string>
      */

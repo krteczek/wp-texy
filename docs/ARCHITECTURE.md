@@ -78,11 +78,11 @@ Bezpečnost je rozdělena do nezávislých vrstev.
 
 Mapa syntaxí je konstanta `Profiles::SYNTAX` v `src/Profiles.php`. Profily:
 
-- `guest` – základní formátování, odkazy, seznamy, citace; žádné tabulky, obrázky, nadpisy ani surové HTML;
+- `guest` – základní formátování, odkazy, seznamy, citace a bloky kódu (`FencedCode`, `Delimited` + `DelimitedCode`, `DelimitedPre`; kód se escapuje, nevykonává); žádné tabulky, obrázky, nadpisy ani surové HTML;
 - `author` – další formátování, odkazy, obrázky, tabulky, nadpisy, bloky kódu a surové HTML (to až podle KSES);
 - `trusted` – všechny **vestavěné** syntaxe kromě direktiv (`script`), plné HTML; vlastní syntaxe jen výslovně přes `wp_texy_grants`.
 
-Filtr `wp_texy_grants` je implementovaný a umožňuje upravit mapu syntaxí pro jednotlivé profily.
+Filtr `wp_texy_grants` je implementovaný a umožňuje upravit mapu syntaxí pro jednotlivé profily. Pozor na past: samotný `block/code` bez `blocks` (`Delimited`) nefunguje, protože delimited bloky řídí nadřazená syntaxe; recept včetně ukázky je v `readme.txt` (FAQ „Can visitors post code in comments?“). Obarvení kódu plugin nedělá — výstup nese třídu `language-*` a zvýraznění řeší téma nebo editor.
 
 ### 4.2 HTML politika
 
@@ -185,13 +185,13 @@ Implementované oblasti:
 | obsah | `the_content` | autor příspěvku |
 | výňatek | `the_excerpt` | autor příspěvku |
 | RSS výňatek | `the_excerpt_rss` | autor příspěvku |
-| komentáře | `comment_text` | guest (volitelné) |
-| popisy kategorií a štítků | `term_description` | guest (volitelné) |
+| komentáře | `comment_text` | guest (opt-in, výchozí vypnuté) |
+| popisy kategorií a štítků | `term_description` | guest (výchozí zapnuté) |
 | RSS/Atom obsah | `the_content` ve feedu | autor příspěvku |
 
 `get_the_excerpt` je u Texy příspěvku chráněn sanitizací explicitního excerptu; pokrývá tak WordPress embed, REST a přímé čtení šablonou. Sanitizace je záměrně před `wp_trim_excerpt`, aby měl WordPress při čtení i dalším filtrování už jen bezpečný řetězec.
 
-Komentáře a popisy termínů jsou ve výchozím stavu vypnuté (`comments`, `terms` v nastavení), protože jde o veřejný obsah bez autora.
+Po aktivaci běží Texy pro vlastní obsah majitele: výchozí post typy jsou `post` a `page`, popisy termínů (`terms`) jsou zapnuté, typografie a dělení slov také. Komentáře (`comments`) jsou opt-in a ve výchozím stavu vypnuté, protože jde o obsah návštěvníků — zapnout je má vědomě majitel webu. Každá věc jde v nastavení samostatně zapnout i vypnout. Guest zdroj (komentář i popis termínu) delší než 16 KiB se nerenderuje, ale vypíše escapovaný jako text.
 
 `the_content` v REST reprezentaci prochází standardně; seznamy REST nechávají `wpautop` zapnutý (kosmetika), detail Texy příspěvku filtruje `rest_pre_dispatch`.
 
@@ -319,10 +319,12 @@ Cache se ukládá přes `wp_slash()`, protože `update_post_meta()` hodnotu unsl
 
 Administrační stránka je v *Nastavení → WP Texy!*, capability `manage_options`, s nonce. Umožňuje:
 
-- vybrat Texy post typy;
-- zapnout komentáře a popisy termínů;
+- vybrat Texy post typy (výchozí `post` a `page`);
+- zapnout komentáře (opt-in) a vypnout/zapnout popisy termínů (výchozí zapnuté);
 - nastavit nejvyšší úroveň nadpisu, typografii, dělení slov a délku výňatku;
 - obnovit výchozí hodnoty, exportovat/importovat JSON a přebudovat cache.
+
+Na stránku nastavení vede i odkaz „Nastavení“ v seznamu pluginů (`plugin_action_links`), aby majitel opt-in přepínače našel.
 
 WP-CLI:
 
@@ -398,11 +400,11 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 ## 15. Klíčová rozhodnutí a limity
 
 - **Snapshot politiky** je vědomá volba: snapshot práva jen zužuje. Odebrání práv autora se projeví při dalším renderu (průnik snapshotu s aktuální politikou), povýšení autora naopak dříve escapovaný obsah neoživí, dokud autor obsah sám nezmění a neuloží; při změně obsahu snapshot zužuje i ukládající uživatel.
-- **Výchozí `post_types = ['post']`** vypíná Gutenberg všem příspěvkům, i netexy. Je to výchozí chování, ne náhoda.
+- **Výchozí `post_types = ['post', 'page']`** vypíná Gutenberg příspěvkům a stránkám, i netexy. Je to výchozí chování, ne náhoda; v nastavení jde každý typ zvlášť vypnout.
 - **Odebrání post typu z nastavení** nemaže existující `_wp_texy`; takový obsah se dál renderuje jako Texy, ale editor se zapne. Řešení je otevřené.
 - **Cache v post meta** je jednoduchá a bezpečná, ale u velkých webů nafukuje DB; objektová cache nebo vlastní tabulka je možné budoucí optimum.
 - **Druhý `wp_kses`** pro guest/author dnes chybí; spoléháme na Texy HTML a URL politiku.
-- **Komentáře a termíny** jsou ve výchozím stavu vypnuté a používají guest profil.
+- **Komentáře** jsou opt-in (výchozí vypnuté), **termíny** výchozí zapnuté; obojí používá guest profil včetně bloků kódu. Změna guest mapy zvedla `Profiles::VERSION` na 4.
 - **REST náhled** patří konzumentovi/editoru; WP Texy! dodává jen render API a konfiguraci.
 - **Filtry `wp_texy_policy` a `wp_texy_grants`** jsou implementované; politika se smí jen zúžit a URL vzory musí zůstat stejné.
 - **WP Texy! nezná žádný editor**; veškerá integrace jde přes `wp_texy_*` API a žádný hook nesmí být pojmenovaný podle editoru.

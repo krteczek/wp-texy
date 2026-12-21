@@ -7,10 +7,11 @@ namespace WpTexy;
 use InvalidArgumentException;
 
 /**
- * Konfigurace renderu, která není bezpečnostní politikou.
+ * Rendering configuration that is not security policy.
  *
- * Patří sem věci, které mění vzhled a text (nadpisy, typografie, dělení slov).
- * Mění se v administraci, proto se ukládá do nastavení a vstupuje do otisku cache.
+ * This covers things that change appearance and text (headings, typography,
+ * hyphenation). It is edited in the admin, so it is stored in the settings
+ * and feeds into the cache fingerprint.
  */
 final class RenderConfig
 {
@@ -20,7 +21,7 @@ final class RenderConfig
         public readonly bool $hyphenation = true,
     ) {
         if ($headingTop < 1 || $headingTop > 6) {
-            throw new InvalidArgumentException('headingTop musí být 1–6.');
+            throw new InvalidArgumentException('headingTop must be 1-6.');
         }
     }
 

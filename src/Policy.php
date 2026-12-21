@@ -8,19 +8,20 @@ use InvalidArgumentException;
 use Texy\Texy;
 
 /**
- * Neměnná bezpečnostní politika pro jednoho autora.
+ * Immutable security policy for a single author.
  *
- * Politika je čistá data: které Texy syntaxe smí autor použít, jaké HTML
- * smí zapsat přímo a jaká URL schémata se smí objevit ve výstupu.
- * Aplikuje se na instanci Texy až při renderu, takže stejný obsah se
- * vždy vykreslí stejně — bez ohledu na to, kdo se na něj dívá.
+ * A policy is plain data: which Texy syntaxes the author may use, what HTML
+ * they may write directly, and which URL schemes may appear in the output.
+ * It is applied to a Texy instance only at render time, so the same content
+ * always renders the same way — regardless of who is looking at it.
  *
- * Politiky jsou verzované. Změna jejich obsahu znamená novou verzi;
- * uložená verze u příspěvku se nikdy nepřepisuje na „aktuální" definici.
+ * Policies are versioned. Changing their content means a new version;
+ * the version stored with a post is never rewritten to the "current"
+ * definition.
  */
 final class Policy
 {
-    /** Verze formátu politiky. Změna = invalidace cache. */
+    /** Policy format version. A change invalidates the cache. */
     public const VERSION = 2;
 
     public const LINK_SCHEMES = '~https?:|mailto:~A';
@@ -31,7 +32,7 @@ final class Policy
     private static ?array $builtinSyntaxes = null;
 
     /**
-     * Vestavěné syntaxe Texy; wildcard `*` kryje jen tyto.
+     * Built-in Texy syntaxes; the `*` wildcard covers only these.
      *
      * @return list<string>
      */
@@ -54,12 +55,12 @@ final class Policy
     public readonly bool|array $allowedStyles;
 
     /**
-     * @param array<string, bool>                   $allowedSyntax Mapa syntaxe => povoleno; klíč '*' = všechny.
-     * @param bool|array<string, bool|list<string>> $allowedTags  true = vše, false = nic, jinak tag => atributy.
+     * @param array<string, bool>                   $allowedSyntax Syntax => enabled map; key '*' = all.
+     * @param bool|array<string, bool|list<string>> $allowedTags  true = everything, false = nothing, otherwise tag => attributes.
      * @param bool|list<string>                     $allowedClasses
      * @param bool|list<string>                     $allowedStyles
-     * @param bool                                  $linkNoFollow  Odkazy dostanou rel="nofollow". Vypíná se jen
-     *                                                             u důvěryhodného autora.
+     * @param bool                                  $linkNoFollow  Links get rel="nofollow". Disabled only
+     *                                                             for a trusted author.
      */
     public function __construct(
         public readonly string $id,
@@ -72,16 +73,16 @@ final class Policy
         public readonly int $version = self::VERSION,
         public readonly bool $linkNoFollow = true,
     ) {
-        // Prázdné pole znamená totéž co false; jedna kanonická podoba
-        // drží otisk politiky stabilní napříč snapshotem a průnikem.
+        // An empty array means the same as false; a single canonical form
+        // keeps the policy fingerprint stable across snapshots and intersections.
         $this->allowedTags = $allowedTags === [] ? false : $allowedTags;
         $this->allowedClasses = $allowedClasses === [] ? false : $allowedClasses;
         $this->allowedStyles = $allowedStyles === [] ? false : $allowedStyles;
     }
 
     /**
-     * Aplikuje politiku na instanci Texy. Vše, co politika výslovně
-     * nepovolí, zůstává zakázané (fail closed).
+     * Applies the policy to a Texy instance. Anything the policy does not
+     * explicitly allow stays forbidden (fail closed).
      */
     public function applyTo(Texy $texy): void
     {
@@ -93,8 +94,8 @@ final class Policy
         $allowed = [];
 
         foreach (array_keys($texy->allowedSyntax) as $name) {
-            // Wildcard povoluje jen vestavěné syntaxe; vlastní musí být
-            // výslovně v mapě politiky (typicky přes wp_texy_grants).
+            // The wildcard allows only built-in syntaxes; custom ones must be
+            // explicitly in the policy map (typically via wp_texy_grants).
             $allowed[$name] = $allowAll && isset($builtin[$name]);
         }
 
@@ -103,7 +104,7 @@ final class Policy
         foreach ($syntax as $name => $enabled) {
             if (!array_key_exists($name, $texy->allowedSyntax)) {
                 throw new InvalidArgumentException(sprintf(
-                    'Neznámá Texy syntaxe "%s" v politice "%s".',
+                    'Unknown Texy syntax "%s" in policy "%s".',
                     $name,
                     $this->id,
                 ));
@@ -121,11 +122,11 @@ final class Policy
     }
 
     /**
-     * Stejná politika, ale s pravidly pro odkazy z jiné politiky.
+     * The same policy, but with link rules taken from another policy.
      *
-     * Schémata URL a nofollow jsou bezpečnostní nastavení výstupu, ne
-     * vlastnost obsahu: z uloženého snapshotu se nikdy nepřebírají, platí
-     * vždy aktuální definice.
+     * URL schemes and nofollow are output security settings, not a
+     * property of the content: they are never taken from a stored snapshot;
+     * the current definition always applies.
      */
     public function withLinkPolicyOf(self $other): self
     {
@@ -143,7 +144,7 @@ final class Policy
     }
 
     /**
-     * Je syntaxe v této politice povolená? Wildcard kryje jen vestavěné.
+     * Is the syntax enabled in this policy? The wildcard covers only built-ins.
      *
      * @param list<string>|null $builtinSyntaxes
      */
@@ -163,10 +164,10 @@ final class Policy
     }
 
     /**
-     * Je syntaxe výslovně uvedená v mapě politiky?
+     * Is the syntax explicitly listed in the policy map?
      *
-     * Wildcard `*` se zde nepočítá; slouží k povolení vlastních syntaxí
-     * jen tehdy, když je rozšíření skutečně zapíše do grantů.
+     * The `*` wildcard does not count here; it serves to allow custom
+     * syntaxes only when an extension actually writes them into the grants.
      */
     public function explicitlyEnabled(string $name): bool
     {
@@ -174,15 +175,16 @@ final class Policy
     }
 
     /**
-     * Je tato politika stejně nebo více omezující než $other?
+     * Is this policy equally or more restrictive than $other?
      *
-     * Slouží k validaci filtru `wp_texy_policy` a uložených snapshotů:
-     * smí politiku jen zúžit, nikdy rozšířit. URL vzory musí zůstat stejné,
-     * protože jejich vzájemnou šíři nelze spolehlivě porovnat. Odkazy bez
-     * nofollow nejsou omezující než odkazy s nofollow.
+     * Used to validate the `wp_texy_policy` filter and stored snapshots:
+     * they may only narrow a policy, never widen it. URL patterns must stay
+     * the same, because their relative breadth cannot be compared reliably.
+     * Links without nofollow are not more restrictive than links with it.
      *
-     * @param list<string>|null $builtinSyntaxes Vestavěné syntaxe Texy; wildcard
-     *        `*` je smí pokrýt, vlastní syntaxe musí být v $other výslovně.
+     * @param list<string>|null $builtinSyntaxes Built-in Texy syntaxes; the
+     *        `*` wildcard may cover them, custom syntaxes must be explicit
+     *        in $other.
      */
     public function isSubsetOf(self $other, ?array $builtinSyntaxes = null): bool
     {
@@ -199,7 +201,8 @@ final class Policy
                     return false;
                 }
 
-                // Wildcard nesmí znovu zapnout syntaxi, kterou other explicitně vypíná.
+                // The wildcard must not re-enable a syntax that other
+                // explicitly disables.
                 foreach ($other->allowedSyntax as $otherName => $otherEnabled) {
                     if ($otherName !== '*' && $otherEnabled === false && $this->syntaxEnabled($otherName)) {
                         return false;
@@ -214,7 +217,7 @@ final class Policy
                     return false;
                 }
             } elseif (!$other->explicitlyEnabled($name)) {
-                // Vlastní syntaxe nesmí projít jen přes wildcard.
+                // A custom syntax must not pass through the wildcard alone.
                 return false;
             }
         }
@@ -240,15 +243,15 @@ final class Policy
     }
 
     /**
-     * Průnik dvou politik: povolené je jen to, co povolují obě.
+     * Intersection of two policies: only what both allow is allowed.
      *
-     * Používá se, když se práva musí zúžit podle více zdrojů najednou
-     * (autor a ukládající, snapshot a aktuální definice profilu).
-     * Na rozdíl od pouhého porovnání podmnožiny průnik nikdy nespadne
-     * zpět na širší politiku, když si dvě politiky nejsou porovnatelné.
+     * Used when rights must be narrowed by several sources at once
+     * (author and saver, snapshot and current profile definition).
+     * Unlike a mere subset comparison, the intersection never falls
+     * back to the wider policy when two policies are incomparable.
      *
-     * URL schémata se berou z této politiky (volající dává autorovu
-     * politiku jako první); nofollow platí, když ho vyžaduje kterákoli.
+     * URL schemes are taken from this policy (the caller passes the author's
+     * policy first); nofollow applies when either policy requires it.
      */
     public function intersect(self $other): self
     {
@@ -290,7 +293,7 @@ final class Policy
                     if ($enabled === false) {
                         $syntax[$name] = false;
                     } elseif (!isset($syntax[$name])) {
-                        // Vlastní syntaxe projde jen tehdy, když ji povolují obě.
+                        // A custom syntax passes only when both policies allow it.
                         $syntax[$name] = $this->explicitlyEnabled($name)
                             && $other->explicitlyEnabled($name);
                     }
@@ -349,8 +352,8 @@ final class Policy
 
             $otherAttributes = $b[$tag];
 
-            // false u značky znamená zákaz; průnik značku vynechá úplně,
-            // aby ji Texy nečetla jako „značka bez atributů“.
+            // false for a tag means forbidden; the intersection omits the tag
+            // entirely so Texy does not read it as a "tag without attributes".
             if ($attributes === false || $otherAttributes === false) {
                 continue;
             }
@@ -407,8 +410,9 @@ final class Policy
     }
 
     /**
-     * Id průniku: když se výsledek shoduje s jednou ze vstupních politik,
-     * nese její id. Jinak rozhodne pořadí známých profilů, případně první.
+     * Intersection id: when the result matches one of the input policies,
+     * it carries that policy's id. Otherwise the order of known profiles
+     * decides, or failing that, the first policy.
      *
      * @param array<string, bool>                   $syntax
      * @param bool|array<string, bool|list<string>> $tags
@@ -536,7 +540,7 @@ final class Policy
     }
 
     /**
-     * Stabilní otisk politiky pro klíč cache. Nezávisí na pořadí klíčů.
+     * Stable policy fingerprint for the cache key. Independent of key order.
      */
     public function fingerprint(): string
     {
@@ -565,7 +569,7 @@ final class Policy
     }
 
     /**
-     * Sestaví politiku z uloženého snapshotu.
+     * Builds a policy from a stored snapshot.
      *
      * @param array<string, mixed> $data
      * @throws InvalidArgumentException
@@ -575,20 +579,20 @@ final class Policy
         $id = $data['id'] ?? null;
 
         if (!is_string($id) || $id === '') {
-            throw new InvalidArgumentException('Politika nemá platné id.');
+            throw new InvalidArgumentException('Policy has no valid id.');
         }
 
         $syntax = $data['allowedSyntax'] ?? null;
 
         if (!is_array($syntax)) {
-            throw new InvalidArgumentException('Politika nemá platnou mapu syntaxí.');
+            throw new InvalidArgumentException('Policy has no valid syntax map.');
         }
 
         $allowedSyntax = [];
 
         foreach ($syntax as $name => $enabled) {
             if (!is_string($name) || !is_bool($enabled)) {
-                throw new InvalidArgumentException('Mapa syntaxí musí být syntaxe => bool.');
+                throw new InvalidArgumentException('The syntax map must be syntax => bool.');
             }
 
             $allowedSyntax[$name] = $enabled;
@@ -597,7 +601,7 @@ final class Policy
         $allowedTags = $data['allowedTags'] ?? null;
 
         if (!is_bool($allowedTags) && !is_array($allowedTags)) {
-            throw new InvalidArgumentException('Politika nemá platná allowedTags.');
+            throw new InvalidArgumentException('Policy has no valid allowedTags.');
         }
 
         return new self(
@@ -609,7 +613,7 @@ final class Policy
             is_string($data['linkSchemes'] ?? null) ? $data['linkSchemes'] : self::LINK_SCHEMES,
             is_string($data['imageSchemes'] ?? null) ? $data['imageSchemes'] : self::IMAGE_SCHEMES,
             is_int($data['version'] ?? null) ? $data['version'] : self::VERSION,
-            // Fail closed: nofollow se vypne jen výslovným false.
+            // Fail closed: nofollow is disabled only by an explicit false.
             ($data['linkNoFollow'] ?? true) !== false,
         );
     }

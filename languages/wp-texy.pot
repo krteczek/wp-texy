@@ -1,0 +1,157 @@
+# WP Texy! translation template.
+# Copyright (C) 2026 Petr Vaněk
+# This file is distributed under the same license as the WP Texy! plugin.
+msgid ""
+msgstr ""
+"Project-Id-Version: WP Texy! 0.1.0\n"
+"Report-Msgid-Bugs-To: https://github.com/krteczek/wp-texy/issues\n"
+"POT-Creation-Date: 2026-12-21 14:55+0100\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Domain: wp-texy\n"
+
+#: src/Admin/SettingsPage.php:56
+msgid "Settings"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:65
+#: src/Admin/SettingsPage.php:66
+#: src/Admin/SettingsPage.php:154
+msgid "WP Texy!"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:76
+msgid "You do not have permission to change these settings."
+msgstr ""
+
+#: src/Admin/SettingsPage.php:157
+msgid "Settings saved."
+msgstr ""
+
+#: src/Admin/SettingsPage.php:158
+msgid "Default settings restored."
+msgstr ""
+
+#: src/Admin/SettingsPage.php:160
+msgid "Cache rebuilt."
+msgstr ""
+
+#: src/Admin/SettingsPage.php:161
+msgid "Settings imported."
+msgstr ""
+
+#: src/Admin/SettingsPage.php:162
+msgid "Import failed: this is not valid JSON."
+msgstr ""
+
+#: src/Admin/SettingsPage.php:172
+#: src/Cli.php:36
+msgid "Cache rebuilt for %d post."
+msgid_plural "Cache rebuilt for %d posts."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#: src/Admin/SettingsPage.php:184
+msgid "Texy content types"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:197
+msgid "Additional content"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:202
+msgid "Process comments as Texy"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:208
+msgid "Process category and tag descriptions as Texy"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:211
+msgid "Rendering"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:213
+msgid "Highest heading level in content"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:229
+msgid "Typography (quotes, dashes)"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:235
+msgid "Hyphenation of long words"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:240
+msgid "Excerpt length (words)"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:246
+msgid "Save"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:248
+msgid "Restore defaults"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:250
+msgid "Rebuild cache"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:253
+#: src/Admin/SettingsPage.php:256
+msgctxt "heading"
+msgid "Import"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:253
+#: src/Admin/SettingsPage.php:256
+msgctxt "button"
+msgid "Import"
+msgstr ""
+
+#: src/Admin/SettingsPage.php:260
+msgctxt "heading"
+msgid "Export"
+msgstr ""
+
+#: src/Plugin.php:1073
+msgid "Texy!"
+msgstr ""
+
+#: src/Plugin.php:1092
+msgid "Process as Texy!"
+msgstr ""
+
+#: src/Cli.php:24
+msgid "Deleted %d cache entry."
+msgid_plural "Deleted %d cache entries."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#: src/Compat/Requirements.php:294
+msgid "The plugin requires PHP %1$s or newer. This server runs PHP %2$s."
+msgstr ""
+
+#: src/Compat/Requirements.php:302
+msgid "The plugin supports WordPress %1$s and newer within the %2$s.x series. This site runs WordPress %3$s."
+msgstr ""
+
+#: src/Compat/Requirements.php:309
+msgid "The vendor directory is missing. Run \"composer install --no-dev\" in the plugin directory or reinstall the plugin."
+msgstr ""
+
+#: src/Compat/Requirements.php:312
+msgid "The Texy library was not found. Run \"composer install --no-dev\" in the plugin directory or reinstall the plugin."
+msgstr ""
+
+#: src/Compat/Requirements.php:315
+msgid "The plugin cannot start."
+msgstr ""

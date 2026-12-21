@@ -13,8 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reproducible installable ZIP build (`tools/build-zip.php`) and a tag-triggered GitHub Release workflow with a clean-WordPress installation check.
 - Deterministic ZIP packaging with preflight validation, atomic replacement and a package-structure check (`tools/check-package.php`).
 - Bundled Texy 4.0.1 license and third-party attribution are verified in the packaged ZIP.
+- English source strings for all user-facing text (settings page, meta box, WP-CLI output, startup notices) with a bundled Czech translation (`languages/wp-texy.pot`, `wp-texy-cs_CZ.po`/`.mo`); the emergency startup notice loads the bundled translation too, so a ZIP install outside WordPress.org is localized as well. Code comments in the distributed code and build tools are English too.
 
 ### Changed
+
+- Default settings now run Texy for the site owner's own content after activation: post types `post` and `page` (was `post` only) and term descriptions on (was off); typography and hyphenation stay on. Comments remain opt-in and off by default, because they are visitor content. Every feature stays separately switchable on the settings page, and the Plugins screen now links to it (`plugin_action_links`).
+- The `guest` profile includes code blocks (`FencedCode`, `Delimited`, `DelimitedCode`, `DelimitedPre`), so visitors can post escaped code examples in comments once the owner enables Texy comments; raw HTML stays forbidden for guests and `/--html` does not pass. `Profiles::VERSION` bumped from 3 to 4.
 
 - The processed Texy source limit is lowered from 1 MiB to 160 KiB, matching Texyla's request ceiling; a longer source is not rendered and output fails closed to the escaped source (saving and editing are unaffected).
 - CI runs unit tests and PHPStan on PHP 8.4, 8.5 and 8.6 and integration tests against pinned WordPress 7.0 and 7.2; the release workflow now depends on the full CI checks (unit tests, PHPStan, integration tests, package verification) before publishing.
