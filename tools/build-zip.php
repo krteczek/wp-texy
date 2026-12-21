@@ -9,7 +9,13 @@ declare(strict_types=1);
  * that the vendor tree contains no development requirements. The archive is
  * built in a temporary directory and replaces the previous ZIP only after a
  * successful verification.
+ *
+ * Translation catalogues are tracked only as .po; the binary .mo files are
+ * compiled here from them (tools/compile-mo.php) and exist only inside the
+ * ZIP, never in the repository.
  */
+
+require __DIR__ . '/compile-mo.php';
 
 $root = dirname(__DIR__);
 $buildDir = $root . '/build';
@@ -232,6 +238,52 @@ function validateInputs(string $root): void
     }
 }
 
+/**
+ * Compiles every languages/*.po into a staged languages/*.mo.
+ *
+ * Any .mo copied from the working tree is removed first: the archive must
+ * contain exactly the catalogues compiled from the tracked .po files, so
+ * a stale local .mo can never slip in.
+ *
+ * @return list<string> Archive paths of the compiled catalogues.
+ */
+function compileCatalogues(string $root, string $stageDir): array
+{
+    foreach (glob($stageDir . '/languages/*.mo') ?: [] as $stale) {
+        if (!unlink($stale)) {
+            fail('Cannot remove staged ' . $stale);
+        }
+    }
+
+    $compiled = [];
+    $catalogues = glob($root . '/languages/*.po') ?: [];
+    sort($catalogues, SORT_STRING);
+
+    foreach ($catalogues as $catalogue) {
+        $po = file_get_contents($catalogue);
+
+        if ($po === false) {
+            fail('Cannot read ' . $catalogue);
+        }
+
+        try {
+            $mo = compilePoToMo($po, basename($catalogue));
+        } catch (RuntimeException $e) {
+            fail('Cannot compile translation catalogue: ' . $e->getMessage());
+        }
+
+        $name = basename($catalogue, '.po') . '.mo';
+
+        if (file_put_contents($stageDir . '/languages/' . $name, $mo) === false) {
+            fail('Cannot write staged languages/' . $name);
+        }
+
+        $compiled[] = 'wp-texy/languages/' . $name;
+    }
+
+    return $compiled;
+}
+
 function buildArchive(string $root, string $tempDir): string
 {
     $stageDir = $tempDir . '/wp-texy';
@@ -254,6 +306,8 @@ function buildArchive(string $root, string $tempDir): string
             $directory === 'vendor' ? ['bin'] : [],
         );
     }
+
+    $compiledCatalogues = compileCatalogues($root, $stageDir);
 
     if (!is_file($stageDir . '/vendor/autoload.php')) {
         fail('Staging does not contain vendor/autoload.php.');
@@ -282,7 +336,7 @@ function buildArchive(string $root, string $tempDir): string
 
     $verify = new PharData($zipPath);
 
-    foreach (['wp-texy/vendor/autoload.php', 'wp-texy/vendor/texy/texy/src/Texy.php', 'wp-texy/texy.php', 'wp-texy/uninstall.php'] as $required) {
+    foreach (['wp-texy/vendor/autoload.php', 'wp-texy/vendor/texy/texy/src/Texy.php', 'wp-texy/texy.php', 'wp-texy/uninstall.php', ...$compiledCatalogues] as $required) {
         if (!$verify->offsetExists($required)) {
             fail('ZIP does not contain ' . $required);
         }

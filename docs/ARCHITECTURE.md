@@ -357,6 +357,8 @@ php tools/build-zip.php
 
 Výsledkem je `build/wp-texy.zip` s `texy.php`, `uninstall.php`, `src/`, `languages/`, `vendor/`, `readme.txt`, licencí a changelogem. Testy, dokumentace, PHPStan/PHPUnit konfigurace a vývojové balíčky se do ZIPu nekopírují.
 
+Překladové katalogy se v repozitáři drží jen jako `.po` (a `.pot`); binární `.mo` se netrackuje a build ho z `.po` zkompiluje vlastním deterministickým kompilátorem `tools/compile-mo.php` (bez msgfmt/WP-CLI) přímo do ZIPu. Případné zastaralé `.mo` z pracovního stromu build do archivu nepustí a `check-package.php` ověří, že každé `.po` má v ZIPu své `.mo` a naopak.
+
 Build nejdřív ověří povinné soubory, runtime Texy a nepřítomnost vývojových závislostí, poté sestaví archiv deterministicky (pevné timestampy, seřazené položky) do dočasného adresáře. Předchozí ZIP se atomicky nahradí až po úspěšném ověření; při chybě zůstane zachovaný. `tools/check-package.php` kontroluje strukturu hotového archivu. Build i kontrola balíčku odmítnou `debug.php` a soubory `*.log`; do produkční distribuce nepatří.
 
 Workflow `.github/workflows/release.yml` se spouští na tag `v*`. Publikace závisí (`needs`) na jobu `checks`, který přes reusable workflow spustí celé CI (jednotkové testy a PHPStan na PHP 8.4/8.5/8.6, integrační testy proti pinovanému WordPressu 7.0 a 7.2, balíčkové kontroly) — červené CI vydání zastaví. Teprve potom ověří shodu tagu s hlavičkou, konstantou `WP_TEXY_VERSION` i `Stable tag`, sestaví ZIP, zkontroluje jeho strukturu a determinismus, nainstaluje balíček do čistého WordPressu a přiloží ZIP k GitHub Release.

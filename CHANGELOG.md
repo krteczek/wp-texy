@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reproducible installable ZIP build (`tools/build-zip.php`) and a tag-triggered GitHub Release workflow with a clean-WordPress installation check.
 - Deterministic ZIP packaging with preflight validation, atomic replacement and a package-structure check (`tools/check-package.php`).
 - Bundled Texy 4.0.1 license and third-party attribution are verified in the packaged ZIP.
-- English source strings for all user-facing text (settings page, meta box, WP-CLI output, startup notices) with a bundled Czech translation (`languages/wp-texy.pot`, `wp-texy-cs_CZ.po`/`.mo`); the emergency startup notice loads the bundled translation too, so a ZIP install outside WordPress.org is localized as well. Code comments in the distributed code and build tools are English too.
+- English source strings for all user-facing text (settings page, meta box, WP-CLI output, startup notices) with a bundled Czech translation (`languages/wp-texy.pot`, `wp-texy-cs_CZ.po`; the binary `.mo` is not tracked in the repository, the ZIP build compiles it from the `.po` with `tools/compile-mo.php`); the emergency startup notice loads the bundled translation too, so a ZIP install outside WordPress.org is localized as well. Code comments in the distributed code and build tools are English too.
 
 ### Changed
 

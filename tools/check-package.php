@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 /**
  * Verifies the structure of the installable ZIP without extracting it into the repository.
+ *
+ * Translation catalogues are tracked only as .po; the .mo files inside the
+ * ZIP are compiled during the build, so every .po must have its compiled
+ * .mo beside it and no .mo may exist without a .po.
  */
 
 $zipPath = $argv[1] ?? dirname(__DIR__) . '/build/wp-texy.zip';
@@ -72,6 +76,7 @@ foreach ($required as $entry) {
 $real = realpath($zipPath);
 $prefix = 'phar://' . str_replace('\\', '/', $real) . '/';
 $count = 0;
+$entries = [];
 
 foreach (new RecursiveIteratorIterator($zip) as $file) {
     $path = str_replace('\\', '/', $file->getPathname());
@@ -102,11 +107,36 @@ foreach (new RecursiveIteratorIterator($zip) as $file) {
         fail('ZIP contains a debug file: ' . $entry);
     }
 
+    $entries[] = $entry;
     $count++;
 }
 
 if ($count === 0) {
     fail('ZIP is empty.');
+}
+
+foreach ($entries as $entry) {
+    if (str_starts_with($entry, 'wp-texy/languages/') && str_ends_with($entry, '.po')) {
+        $compiled = substr($entry, 0, -3) . '.mo';
+
+        if (!in_array($compiled, $entries, true)) {
+            fail('ZIP contains ' . $entry . ' without its compiled ' . $compiled . '.');
+        }
+    }
+
+    if (str_starts_with($entry, 'wp-texy/languages/') && str_ends_with($entry, '.mo')) {
+        $source = substr($entry, 0, -3) . '.po';
+
+        if (!in_array($source, $entries, true)) {
+            fail('ZIP contains ' . $entry . ' without its source ' . $source . '.');
+        }
+
+        $mo = $zip[$entry]->getContent();
+
+        if (strlen($mo) <= 28 || unpack('V', substr($mo, 0, 4))[1] !== 0x950412DE) {
+            fail('ZIP contains an invalid MO catalogue: ' . $entry);
+        }
+    }
 }
 
 $installed = $zip['wp-texy/vendor/composer/installed.php']->getContent();
