@@ -18,7 +18,7 @@ The plugin provides:
 
 * three security profiles derived from WordPress capabilities (`guest`, `author`, `trusted`),
 * HTML and URL policies enforced by the Texy engine,
-* a per-post policy snapshot that can only narrow the author's current permissions, so rendering does not silently change when the plugin or site policy changes and revoked rights apply immediately,
+* a per-post policy snapshot that can only narrow the author's current permissions (and, when the content changes, the permissions of the user saving it), so rendering does not silently change when the plugin or site policy changes and revoked rights apply immediately,
 * a fingerprint-based render cache with explicit invalidation,
 * optional Texy rendering for comments, category/tag descriptions and RSS excerpts,
 * an admin settings page and WP-CLI commands for cache maintenance,
@@ -52,7 +52,11 @@ Release ZIPs already contain the production `vendor/` directory. When deploying 
 
 = Which WordPress versions are supported? =
 
-WordPress 7.x only. The minimum supported version is WordPress 7.0; the plugin is tested up to WordPress 7.2. Beta and RC builds of the 7.x series are accepted. WordPress 6.x and 8.x are refused at startup with an admin notice.
+WordPress 7.x only. The minimum supported version is WordPress 7.0; the plugin is tested up to WordPress 7.2. Beta and RC builds of the 7.x series are accepted. WordPress 6.x and 8.x are refused at startup with an admin notice. While the plugin stays active, an emergency sanitizer still runs in that case, so stored Texy source is passed through the standard post KSES instead of being printed as raw HTML.
+
+= What happens if I deactivate the plugin? =
+
+Deactivation is a security risk: Texy source is stored as post content and may contain HTML that was saved bypassing KSES, so without the plugin WordPress would print it as raw HTML. Do not deactivate WP Texy! on a site with Texy posts unless the content has been converted or sanitized first. The same applies to deleting the plugin files manually.
 
 = Does it work with Gutenberg? =
 

@@ -47,6 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Content that cannot be derived from the stored Texy source is now passed through `wp_kses_post()` instead of being emitted as raw stored HTML, closing the stored XSS path left by the intentional save-time KSES bypass.
 - WP Texy! no longer disables KSES for `excerpt_save_pre`, and `get_the_excerpt()` sanitizes explicit Texy excerpts before they reach WordPress embed, REST or templates, closing the stored XSS through the core embed output.
 - Production ZIP build and package verification reject `debug.php` and `*.log` artifacts.
+- The policy snapshot is now narrowed by the user saving changed content as well as by the post author, so an editor without `unfiltered_html` can no longer store a script in a trusted post and have it rendered with the author's rights.
+- A narrower policy snapshot is preserved across cache rebuilds and saves that do not change the content; promoting the author no longer revives previously escaped content until the author changes and saves the content.
+- When the plugin cannot boot (unsupported WordPress/PHP version or missing `vendor/`), an emergency sanitizer still passes stored Texy content and excerpts through `wp_kses_post()` instead of printing the raw source. Deactivation remains a documented security risk.
+- The KSES-to-Texy translator no longer copies `'tag' => true` verbatim: in WordPress it means "no attributes", in Texy "all attributes", so event attributes such as `onclick` could pass in the `comment` context. Global `'*' => true` is dropped.
+- Untrusted authors can no longer write arbitrary `class`, `id`, `style` or `on*` attributes in raw HTML; they are removed during KSES translation, matching `allowedClasses`/`allowedStyles = false`.
 
 ## [0.1.0] - 2026-12-12
 

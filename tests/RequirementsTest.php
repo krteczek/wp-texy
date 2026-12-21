@@ -17,6 +17,7 @@ final class RequirementsTest extends TestCase
 
     protected function setUp(): void
     {
+        \WpTexyStubs::reset();
         $this->hadVersion = array_key_exists('wp_version', $GLOBALS);
         $this->originalVersion = $GLOBALS['wp_version'] ?? null;
     }
@@ -95,5 +96,71 @@ final class RequirementsTest extends TestCase
         $GLOBALS['wp_version'] = '7.1-beta2';
 
         self::assertSame('7.1', Requirements::wordPressVersion());
+    }
+
+    private function texyPost(): \WP_Post
+    {
+        $post = new \WP_Post();
+        $post->ID = 10;
+        \WpTexyStubs::$post = $post;
+        \WpTexyStubs::$meta[10]['_wp_texy'] = 1;
+
+        return $post;
+    }
+
+    #[Test]
+    public function emergencySanitizerIsRegisteredForContentAndExcerpt(): void
+    {
+        Requirements::registerEmergencySanitizer();
+
+        self::assertArrayHasKey('the_content', \WpTexyStubs::$filters);
+        self::assertArrayHasKey('the_content_feed', \WpTexyStubs::$filters);
+        self::assertArrayHasKey('get_the_excerpt', \WpTexyStubs::$filters);
+        self::assertArrayHasKey('the_excerpt_rss', \WpTexyStubs::$filters);
+    }
+
+    #[Test]
+    public function emergencyContentSanitizesTexyPost(): void
+    {
+        $this->texyPost();
+
+        $html = Requirements::emergencyContent('<script>alert(1)</script><p>Text</p>');
+
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringContainsString('<p>Text</p>', $html);
+    }
+
+    #[Test]
+    public function emergencyContentLeavesNonTexyPostAlone(): void
+    {
+        $post = new \WP_Post();
+        $post->ID = 11;
+        \WpTexyStubs::$post = $post;
+
+        $content = '<p>Bez znacky</p>';
+
+        self::assertSame($content, Requirements::emergencyContent($content));
+    }
+
+    #[Test]
+    public function emergencyExcerptSanitizesTexyPost(): void
+    {
+        $post = $this->texyPost();
+
+        $excerpt = Requirements::emergencyExcerpt('<script>alert(1)</script>Text', $post);
+
+        self::assertStringNotContainsString('<script>', $excerpt);
+        self::assertStringContainsString('Text', $excerpt);
+    }
+
+    #[Test]
+    public function emergencyContentKeepsPasswordForm(): void
+    {
+        $this->texyPost();
+        \WpTexyStubs::$passwordRequired = true;
+
+        $form = '<form class="post-password-form"><input type="password"></form>';
+
+        self::assertSame($form, Requirements::emergencyContent($form));
     }
 }

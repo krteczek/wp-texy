@@ -6,7 +6,9 @@ namespace WpTexy\Tests\Integration;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use WpTexy\Compat\Requirements;
 use WpTexy\Plugin;
+use WpTexy\Profiles;
 
 /**
  * Integrační testy proti reálnému WordPressu.
@@ -160,6 +162,59 @@ final class PluginIntegrationTest extends TestCase
         self::assertIsArray($decoded);
         self::assertIsString($decoded['h'] ?? null);
         self::assertStringContainsString('C:\\Users\\foo', $decoded['h']);
+    }
+
+    #[Test]
+    public function saverWithoutUnfilteredHtmlCannotStoreScriptInTrustedPost(): void
+    {
+        $postId = $this->createPost('Puvodni text.');
+        Plugin::instance()->ensurePolicyOnSave($postId);
+
+        $saverId = wp_insert_user([
+            'user_login' => 'wp-texy-saver-' . $postId,
+            'user_pass' => wp_generate_password(),
+            'role' => 'author',
+        ]);
+        self::assertIsInt($saverId);
+
+        $previousUserId = get_current_user_id();
+
+        try {
+            // Autor role nemá unfiltered_html; ukládá do příspěvku admina.
+            wp_set_current_user($saverId);
+            wp_update_post([
+                'ID' => $postId,
+                'post_content' => wp_slash('<script>alert(1)</script>'),
+            ]);
+        } finally {
+            wp_set_current_user($previousUserId);
+            wp_delete_user($saverId);
+        }
+
+        self::assertSame(Profiles::AUTHOR, wp_texy_policy(['post_id' => $postId])->id);
+
+        $html = wp_texy_render('<script>alert(1)</script>', ['post_id' => $postId]);
+        self::assertStringNotContainsString('<script>', $html);
+    }
+
+    #[Test]
+    public function emergencySanitizerStripsScriptFromTexyPost(): void
+    {
+        $postId = $this->createPost('<script>alert(1)</script><p>Text</p>');
+        $post = get_post($postId);
+        self::assertInstanceOf(\WP_Post::class, $post);
+
+        $GLOBALS['post'] = $post;
+        setup_postdata($post);
+
+        try {
+            $html = Requirements::emergencyContent($post->post_content);
+        } finally {
+            wp_reset_postdata();
+        }
+
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringContainsString('Text', $html);
     }
 
     #[Test]

@@ -44,6 +44,15 @@ final class Policy
         return self::$builtinSyntaxes;
     }
 
+    /** @var bool|array<string, bool|list<string>> */
+    public readonly bool|array $allowedTags;
+
+    /** @var bool|list<string> */
+    public readonly bool|array $allowedClasses;
+
+    /** @var bool|list<string> */
+    public readonly bool|array $allowedStyles;
+
     /**
      * @param array<string, bool>                   $allowedSyntax Mapa syntaxe => povoleno; klíč '*' = všechny.
      * @param bool|array<string, bool|list<string>> $allowedTags  true = vše, false = nic, jinak tag => atributy.
@@ -55,14 +64,19 @@ final class Policy
     public function __construct(
         public readonly string $id,
         public readonly array $allowedSyntax,
-        public readonly bool|array $allowedTags,
-        public readonly bool|array $allowedClasses = false,
-        public readonly bool|array $allowedStyles = false,
+        bool|array $allowedTags,
+        bool|array $allowedClasses = false,
+        bool|array $allowedStyles = false,
         public readonly string $linkSchemes = self::LINK_SCHEMES,
         public readonly string $imageSchemes = self::IMAGE_SCHEMES,
         public readonly int $version = self::VERSION,
         public readonly bool $linkNoFollow = true,
     ) {
+        // Prázdné pole znamená totéž co false; jedna kanonická podoba
+        // drží otisk politiky stabilní napříč snapshotem a průnikem.
+        $this->allowedTags = $allowedTags === [] ? false : $allowedTags;
+        $this->allowedClasses = $allowedClasses === [] ? false : $allowedClasses;
+        $this->allowedStyles = $allowedStyles === [] ? false : $allowedStyles;
     }
 
     /**
@@ -225,9 +239,227 @@ final class Policy
             && $this->imageSchemes === $other->imageSchemes;
     }
 
+    /**
+     * Průnik dvou politik: povolené je jen to, co povolují obě.
+     *
+     * Používá se, když se práva musí zúžit podle více zdrojů najednou
+     * (autor a ukládající, snapshot a aktuální definice profilu).
+     * Na rozdíl od pouhého porovnání podmnožiny průnik nikdy nespadne
+     * zpět na širší politiku, když si dvě politiky nejsou porovnatelné.
+     *
+     * URL schémata se berou z této politiky (volající dává autorovu
+     * politiku jako první); nofollow platí, když ho vyžaduje kterákoli.
+     */
+    public function intersect(self $other): self
+    {
+        $syntax = $this->intersectSyntax($other);
+        $tags = self::intersectTags($this->allowedTags, $other->allowedTags);
+        $classes = self::intersectList($this->allowedClasses, $other->allowedClasses);
+        $styles = self::intersectList($this->allowedStyles, $other->allowedStyles);
+
+        return new self(
+            $this->intersectId($other, $syntax, $tags, $classes, $styles),
+            $syntax,
+            $tags,
+            $classes,
+            $styles,
+            $this->linkSchemes,
+            $this->imageSchemes,
+            max($this->version, $other->version),
+            $this->linkNoFollow || $other->linkNoFollow,
+        );
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    private function intersectSyntax(self $other): array
+    {
+        $thisWildcard = ($this->allowedSyntax['*'] ?? false) === true;
+        $otherWildcard = ($other->allowedSyntax['*'] ?? false) === true;
+
+        if ($thisWildcard && $otherWildcard) {
+            $syntax = ['*' => true];
+
+            foreach ([$this->allowedSyntax, $other->allowedSyntax] as $map) {
+                foreach ($map as $name => $enabled) {
+                    if ($name === '*') {
+                        continue;
+                    }
+
+                    if ($enabled === false) {
+                        $syntax[$name] = false;
+                    } elseif (!isset($syntax[$name])) {
+                        // Vlastní syntaxe projde jen tehdy, když ji povolují obě.
+                        $syntax[$name] = $this->explicitlyEnabled($name)
+                            && $other->explicitlyEnabled($name);
+                    }
+                }
+            }
+
+            return $syntax;
+        }
+
+        $names = array_merge(
+            self::builtinSyntaxes(),
+            array_keys($this->allowedSyntax),
+            array_keys($other->allowedSyntax),
+        );
+
+        $syntax = [];
+
+        foreach (array_unique($names) as $name) {
+            if ($name === '*') {
+                continue;
+            }
+
+            if ($this->syntaxEnabled($name) && $other->syntaxEnabled($name)) {
+                $syntax[$name] = true;
+            }
+        }
+
+        return $syntax;
+    }
+
+    /**
+     * @param bool|array<string, bool|list<string>> $a
+     * @param bool|array<string, bool|list<string>> $b
+     * @return bool|array<string, bool|list<string>>
+     */
+    private static function intersectTags(bool|array $a, bool|array $b): bool|array
+    {
+        if ($a === false || $a === [] || $b === false || $b === []) {
+            return false;
+        }
+
+        if ($a === true) {
+            return $b;
+        }
+
+        if ($b === true) {
+            return $a;
+        }
+
+        $tags = [];
+
+        foreach ($a as $tag => $attributes) {
+            if (!array_key_exists($tag, $b)) {
+                continue;
+            }
+
+            $otherAttributes = $b[$tag];
+
+            // false u značky znamená zákaz; průnik značku vynechá úplně,
+            // aby ji Texy nečetla jako „značka bez atributů“.
+            if ($attributes === false || $otherAttributes === false) {
+                continue;
+            }
+
+            if ($attributes === true && $otherAttributes === true) {
+                $tags[$tag] = true;
+                continue;
+            }
+
+            if ($attributes === true) {
+                $tags[$tag] = $otherAttributes;
+                continue;
+            }
+
+            if ($otherAttributes === true) {
+                $tags[$tag] = $attributes;
+                continue;
+            }
+
+            $common = array_values(array_intersect($attributes, $otherAttributes));
+
+            if ($tag === '*' && $common === []) {
+                continue;
+            }
+
+            $tags[$tag] = $common;
+        }
+
+        return $tags;
+    }
+
+    /**
+     * @param bool|list<string> $a
+     * @param bool|list<string> $b
+     * @return bool|list<string>
+     */
+    private static function intersectList(bool|array $a, bool|array $b): bool|array
+    {
+        if ($a === false || $a === [] || $b === false || $b === []) {
+            return false;
+        }
+
+        if ($a === true) {
+            return $b;
+        }
+
+        if ($b === true) {
+            return $a;
+        }
+
+        $common = array_values(array_intersect($a, $b));
+
+        return $common === [] ? false : $common;
+    }
+
+    /**
+     * Id průniku: když se výsledek shoduje s jednou ze vstupních politik,
+     * nese její id. Jinak rozhodne pořadí známých profilů, případně první.
+     *
+     * @param array<string, bool>                   $syntax
+     * @param bool|array<string, bool|list<string>> $tags
+     * @param bool|list<string>                     $classes
+     * @param bool|list<string>                     $styles
+     */
+    private function intersectId(
+        self $other,
+        array $syntax,
+        bool|array $tags,
+        bool|array $classes,
+        bool|array $styles,
+    ): string {
+        if ($this->dataEquals($syntax, $tags, $classes, $styles)) {
+            return $this->id;
+        }
+
+        if ($other->dataEquals($syntax, $tags, $classes, $styles)) {
+            return $other->id;
+        }
+
+        $rank = ['guest' => 0, 'author' => 1, 'trusted' => 2];
+
+        if (isset($rank[$this->id], $rank[$other->id])) {
+            return $rank[$this->id] <= $rank[$other->id] ? $this->id : $other->id;
+        }
+
+        return $this->id;
+    }
+
+    /**
+     * @param array<string, bool>                   $syntax
+     * @param bool|array<string, bool|list<string>> $tags
+     * @param bool|list<string>                     $classes
+     * @param bool|list<string>                     $styles
+     */
+    private function dataEquals(
+        array $syntax,
+        bool|array $tags,
+        bool|array $classes,
+        bool|array $styles,
+    ): bool {
+        $candidate = new self($this->id, $syntax, $tags, $classes, $styles);
+
+        return $candidate->isSubsetOf($this->withLinkPolicyOf($candidate), self::builtinSyntaxes())
+            && $this->isSubsetOf($candidate->withLinkPolicyOf($this), self::builtinSyntaxes());
+    }
+
     private function tagsAreSubsetOf(self $other): bool
     {
-        if ($this->allowedTags === false || $this->allowedTags === []) {
+        if ($this->allowedTags === false) {
             return true;
         }
 

@@ -219,6 +219,63 @@ final class PolicyTest extends TestCase
     }
 
     #[Test]
+    public function intersectKeepsOnlyWhatBothAllow(): void
+    {
+        $author = new Policy(
+            'author',
+            ['table' => true, 'phrase/strong' => true],
+            ['p' => ['title'], 'div' => ['title', 'lang']],
+            allowedClasses: ['highlight'],
+            allowedStyles: ['color'],
+        );
+        $trusted = new Policy(
+            'trusted',
+            ['*' => true, 'script' => false],
+            true,
+            true,
+            true,
+            linkNoFollow: false,
+        );
+
+        $result = $trusted->intersect($author);
+
+        self::assertSame('author', $result->id);
+        self::assertTrue($result->syntaxEnabled('table'));
+        self::assertFalse($result->syntaxEnabled('image'));
+        self::assertSame(['p' => ['title'], 'div' => ['title', 'lang']], $result->allowedTags);
+        self::assertSame(['highlight'], $result->allowedClasses);
+        self::assertTrue($result->linkNoFollow);
+    }
+
+    #[Test]
+    public function intersectOfIncomparablePoliciesDoesNotBroaden(): void
+    {
+        $a = new Policy('author', ['table' => true], ['p' => true, 'script' => true]);
+        $b = new Policy('author', ['phrase/strong' => true], ['p' => ['title']]);
+
+        $result = $a->intersect($b);
+
+        self::assertFalse($result->syntaxEnabled('table'));
+        self::assertFalse($result->syntaxEnabled('phrase/strong'));
+        self::assertSame(['p' => ['title']], $result->allowedTags);
+        self::assertTrue($result->isSubsetOf($a));
+        self::assertTrue($result->isSubsetOf($b));
+    }
+
+    #[Test]
+    public function intersectKeepsWildcardOnlyWhenBothHaveIt(): void
+    {
+        $trusted = new Policy('trusted', ['*' => true, 'script' => false], true, linkNoFollow: false);
+        $other = new Policy('trusted', ['*' => true, 'html/comment' => false], true, linkNoFollow: false);
+
+        $result = $trusted->intersect($other);
+
+        self::assertTrue($result->syntaxEnabled('table'));
+        self::assertFalse($result->syntaxEnabled('script'));
+        self::assertFalse($result->syntaxEnabled('html/comment'));
+    }
+
+    #[Test]
     public function fingerprintIsStableRegardlessOfKeyOrder(): void
     {
         $first = new Policy(

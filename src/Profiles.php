@@ -26,7 +26,7 @@ final class Profiles
     public const TRUSTED = 'trusted';
 
     /** Verze definice profilů. Změna profilů = nová verze. */
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     /**
      * Výchozí mapa Texy syntaxí per profil.
@@ -121,8 +121,19 @@ final class Profiles
     /** Tolerance pro autora: bez `unfiltered_html` platí KSES, ale jen pro HTML. */
     public static function forUser(?int $userId = null, string $context = 'post'): Policy
     {
-        $userId ??= 0;
-        $profile = self::profileId($userId);
+        return self::forProfile(self::profileId($userId ?? 0), $context);
+    }
+
+    /**
+     * Aktuální definice profilu podle jeho id.
+     *
+     * Slouží jako strop uloženého snapshotu: snapshot profilu `author`
+     * nesmí povolit víc, než dnes povoluje definice profilu `author`,
+     * ani když byl mezitím autor povýšen na `trusted`. Neznámé id
+     * spadne na nejpřísnější profil (fail closed).
+     */
+    public static function forProfile(string $profile, string $context = 'post'): Policy
+    {
         $syntax = self::syntaxMap();
 
         if ($profile === self::TRUSTED) {
@@ -142,7 +153,7 @@ final class Profiles
             return new Policy(
                 self::AUTHOR,
                 $syntax[self::AUTHOR] ?? [],
-                allowedTags: (new WpToTexyConfigTranslator())->allowedTagsFor($context, $userId),
+                allowedTags: (new WpToTexyConfigTranslator())->allowedTagsWithoutUnfilteredHtml($context),
                 version: self::VERSION,
             );
         }

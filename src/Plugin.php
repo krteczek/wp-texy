@@ -20,7 +20,8 @@ defined('ABSPATH') || exit;
  *   bez surové Texy syntaxe (plné vykreslení archivů přijde s cache),
  * - KSES se obchází jen pro požadavek, který ukládá označený Texy zdroj,
  * - politika se ukládá k příspěvku jako snapshot a render ji jen čte; snapshot
- *   smí politiku autora jen zúžit (viz wp_texy_policy()),
+ *   smí politiku autora jen zúžit (viz wp_texy_policy()) a při změně obsahu
+ *   se zužuje i podle toho, kdo obsah ukládá, ne jen podle autora,
  * - Texy zdroj se zpracuje dřív než bloky a oEmbed (priorita 5) a jen tehdy,
  *   když filtr dostal obsah aktuálního příspěvku.
  */
@@ -116,7 +117,7 @@ final class Plugin
         add_filter('wp_editor_settings', [$this, 'texyEditorSettings'], 10, 2);
         add_action('add_meta_boxes', [$this, 'addMetaBox']);
         add_action('save_post', [$this, 'saveMetaBox'], 10, 3);
-        add_action('save_post', [$this, 'ensurePolicy'], 20);
+        add_action('save_post', [$this, 'ensurePolicyOnSave'], 20);
         add_filter('rest_pre_dispatch', [$this, 'restDisableTypography'], 10, 3);
         // Zachytí skutečný výsledek WordPress transformací, aby kontrola původu
         // nemusela znovu spouštět cizí filtry.
@@ -1056,10 +1057,40 @@ final class Plugin
     }
 
     /**
-     * Po uložení vyhodnotí politiku podle autora, uloží snapshot a zahřeje cache.
+     * Uložení příspěvku (hook save_post): snapshot se smí přepočítat
+     * podle ukládajícího, pokud se změnil obsah.
      */
-    public function ensurePolicy(int $postId): void
+    public function ensurePolicyOnSave(int $postId): void
     {
+        $this->ensurePolicy($postId, true);
+    }
+
+    /**
+     * Vyhodnotí politiku příspěvku, uloží snapshot a zahřeje cache.
+     *
+     * Pravidla pro snapshot:
+     * - Změnil-li se obsah při uložení a ukládající je známý, snapshot je
+     *   průnik politiky autora a politiky ukládajícího. Editor bez
+     *   `unfiltered_html` tak nemůže do trusted příspěvku uložit script,
+     *   který by se vykreslil podle práv autora.
+     * - Bez změny obsahu (rebuild cache, úprava metadat, bulk edit) se
+     *   užší snapshot zachovává; nikdy se sám nerozšíří na aktuální
+     *   politiku autora. Povýšení autora proto neoživí dříve escapovaný
+     *   obsah, dokud autor sám obsah nezmění a neuloží.
+     * - Programatické uložení bez aktuálního uživatele politiku nerozšíří.
+     * - Starší příspěvky bez otisku obsahu se při prvním uložení zužují
+     *   i podle ukládajícího, při rebuildu se snapshot jen zachová.
+     */
+    public function ensurePolicy(int $postId, bool $fromSave = false): void
+    {
+        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
+            return;
+        }
+
+        if (wp_is_post_autosave($postId) !== false || wp_is_post_revision($postId) !== false) {
+            return;
+        }
+
         if (!PostMeta::isTexy($postId)) {
             return;
         }
@@ -1074,16 +1105,41 @@ final class Plugin
         $config = $this->settings->renderConfig();
         $source = $post->post_content;
 
-        $current = wp_texy_policy(['author_id' => (int) $post->post_author]);
+        $authorPolicy = wp_texy_policy(['author_id' => (int) $post->post_author]);
         $stored = PolicyStore::forPost($postId);
-        $policy = $current;
+        $contentHash = PolicyStore::contentHash($post->post_content, $post->post_excerpt);
+        $storedHash = PolicyStore::hashForPost($postId);
+        $contentChanged = $storedHash !== null && !hash_equals($storedHash, $contentHash);
+        $saverId = function_exists('get_current_user_id') ? (int) get_current_user_id() : 0;
 
-        if ($stored !== null && $stored->fingerprint() === $current->fingerprint()) {
-            // Definice politiky se nezměnila, u příspěvku zůstává jeho snapshot.
-            $policy = $stored;
+        if ($fromSave && $saverId > 0 && ($stored === null || $contentChanged)) {
+            // Nový příspěvek nebo skutečná změna obsahu: rozhoduje užší
+            // z práv autora a práv toho, kdo obsah právě ukládá.
+            $snapshot = $authorPolicy->intersect($this->saverPolicy($post, $saverId));
+        } elseif ($stored !== null) {
+            // Obsah se nezměnil (nebo ukládá program bez uživatele):
+            // snapshot se zachová, jen se ořízne na aktuální práva autora
+            // a aktuální definici svého profilu. Při prvním uložení staršího
+            // příspěvku bez otisku se navíc zužuje podle ukládajícího.
+            $snapshot = _wp_texy_resolve_snapshot($stored, $authorPolicy);
+
+            if ($fromSave && $saverId > 0 && $storedHash === null) {
+                $snapshot = $snapshot->intersect($this->saverPolicy($post, $saverId));
+            }
         } else {
-            PolicyStore::store($postId, $policy);
+            $snapshot = $authorPolicy;
         }
+
+        if ($stored === null || $stored->fingerprint() !== $snapshot->fingerprint()) {
+            PolicyStore::store($postId, $snapshot);
+        }
+
+        if ($storedHash !== $contentHash) {
+            PolicyStore::storeHash($postId, $contentHash);
+        }
+
+        // Cache se zahřívá podle politiky, kterou skutečně použije render.
+        $policy = $this->policyForPost($post);
 
         if (!_wp_texy_syntax_cache_usable()) {
             // Stará cache by mohla být z jiné verze syntaxí; nikdy ji nepoužij.
@@ -1141,6 +1197,21 @@ final class Plugin
         return wp_texy_policy([
             'post_id' => $post->ID,
             'author_id' => (int) $post->post_author,
+        ]);
+    }
+
+    /**
+     * Politika uživatele, který obsah právě ukládá.
+     *
+     * Filtr `wp_texy_policy` ji smí jen zúžit, stejně jako politiku autora;
+     * v kontextu dostane i `saver_id`, aby poznal, čí politiku zužuje.
+     */
+    private function saverPolicy(\WP_Post $post, int $saverId): Policy
+    {
+        return _wp_texy_apply_policy_filter(Profiles::forUser($saverId), [
+            'author_id' => (int) $post->post_author,
+            'post_id' => $post->ID,
+            'saver_id' => $saverId,
         ]);
     }
 

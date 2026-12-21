@@ -90,6 +90,83 @@ final class Requirements
     }
 
     /**
+     * Nouzová ochrana uloženého Texy obsahu, když plugin nemůže nabootovat.
+     *
+     * Texy zdroj se ukládá s obejitým KSES, takže bez pluginu by ho
+     * WordPress vypsal jako surové HTML (stored XSS). Dokud je plugin
+     * aktivní, i při nesplněných požadavcích proto registrujeme minimální
+     * sanitizér: obsah příspěvků s příznakem `_wp_texy = 1` projde
+     * standardním post KSES, excerpt stejně. Zbytek pluginu se nenačítá.
+     *
+     * Deaktivaci pluginu tím ošetřit nelze; ta je zdokumentovaná
+     * jako bezpečnostní riziko v readme.
+     */
+    public static function registerEmergencySanitizer(): void
+    {
+        add_filter('the_content', array(__CLASS__, 'emergencyContent'), 5);
+        add_filter('the_content_feed', array(__CLASS__, 'emergencyContent'), 5);
+        add_filter('get_the_excerpt', array(__CLASS__, 'emergencyExcerpt'), 9, 2);
+        add_filter('the_excerpt_rss', array(__CLASS__, 'emergencyExcerpt'), 9);
+    }
+
+    /**
+     * Sanitizuje obsah aktuálního příspěvku, je-li označený jako Texy.
+     *
+     * @param string $content
+     * @return string
+     */
+    public static function emergencyContent($content)
+    {
+        $post = function_exists('get_post') ? get_post() : null;
+
+        return self::emergencySanitize($content, $post);
+    }
+
+    /**
+     * Sanitizuje excerpt příspěvku označeného jako Texy.
+     *
+     * @param string $excerpt
+     * @param mixed  $post Příspěvek z filtru get_the_excerpt, jinak aktuální.
+     * @return string
+     */
+    public static function emergencyExcerpt($excerpt, $post = null)
+    {
+        if (!is_object($post) && function_exists('get_post')) {
+            $post = get_post($post);
+        }
+
+        return self::emergencySanitize($excerpt, $post);
+    }
+
+    /**
+     * @param mixed $content
+     * @param mixed $post
+     * @return string
+     */
+    private static function emergencySanitize($content, $post)
+    {
+        if (!is_string($content) || $content === '' || !is_object($post) || !isset($post->ID)) {
+            return is_string($content) ? $content : '';
+        }
+
+        if (!function_exists('get_post_meta') || (int) get_post_meta((int) $post->ID, '_wp_texy', true) !== 1) {
+            return $content;
+        }
+
+        // Heslem chráněný příspěvek posílá do filtru formulář od WordPressu,
+        // ne uložený zdroj; ten se sanitizovat nesmí.
+        if (function_exists('post_password_required') && post_password_required($post)) {
+            return $content;
+        }
+
+        if (function_exists('wp_kses_post')) {
+            return wp_kses_post($content);
+        }
+
+        return htmlspecialchars($content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    /**
      * Zobrazí v administraci chybovou hlášku
      * jen uživatelům, kteří mohou spravovat pluginy.
      */

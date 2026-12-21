@@ -42,23 +42,29 @@ if (!function_exists('_wp_texy_resolve_snapshot')) {
      * Rozhodne, jestli se použije snapshot politiky uložený u příspěvku.
      *
      * Snapshot drží vzhled stabilní, ale nikdy nesmí rozšířit práva:
-     * použije se jen tehdy, když je stejně nebo více omezující než politika
-     * autora platná teď. Odebrání práv autorovi se tak projeví okamžitě
-     * i u starých příspěvků a podvržený snapshot nic nezíská.
+     * výsledkem je průnik snapshotu, aktuální politiky autora a aktuální
+     * definice profilu, ke kterému snapshot patří. Odebrání práv autorovi
+     * i zpřísnění definice profilu se tak projeví okamžitě i u starých
+     * příspěvků a podvržený snapshot nic nezíská. Průnik zároveň zachová
+     * zúžení podle ukládajícího (snapshot `author` u trusted příspěvku),
+     * místo aby při neshodě spadl zpět na širší politiku autora.
      *
      * Schémata URL a nofollow se ze snapshotu nikdy nepřebírají.
      */
-    function _wp_texy_resolve_snapshot(?Policy $stored, Policy $current): Policy
+    function _wp_texy_resolve_snapshot(?Policy $stored, Policy $current, string $context = 'post'): Policy
     {
         if ($stored === null) {
             return $current;
         }
 
-        $candidate = $stored->withLinkPolicyOf($current);
+        $candidate = $stored->withLinkPolicyOf($current)->intersect($current);
 
-        return $candidate->isSubsetOf($current, Renderer::builtinSyntaxes())
-            ? $candidate
-            : $current;
+        if (in_array($stored->id, [Profiles::GUEST, Profiles::AUTHOR, Profiles::TRUSTED], true)) {
+            $candidate = $candidate->intersect(Profiles::forProfile($stored->id, $context));
+        }
+
+        // Průnik převzal URL schémata z první politiky; platí aktuální autorova.
+        return $candidate->withLinkPolicyOf($current);
     }
 }
 
@@ -154,7 +160,7 @@ if (!function_exists('wp_texy_policy')) {
                 $stored = function_exists('get_post_meta') ? PolicyStore::forPost($postId) : null;
 
                 return _wp_texy_apply_policy_filter(
-                    _wp_texy_resolve_snapshot($stored, $current),
+                    _wp_texy_resolve_snapshot($stored, $current, $contextName),
                     $context,
                 );
             }

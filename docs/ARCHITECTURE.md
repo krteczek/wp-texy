@@ -92,6 +92,8 @@ Pro překlad WordPress pravidel se používá `wp_kses_allowed_html()` a `WpToTe
 
 - uživatel s `unfiltered_html` dostane `allowedTags = true`;
 - ostatní dostanou whitelist z KSES pro daný kontext;
+- hodnota `true` u značky znamená ve WordPress KSES „bez atributů“, v Texy `allowedTags` naopak „všechny atributy“; překlad proto `true` převádí na prázdný seznam a globální `'*' => true` zahazuje;
+- netrusted autorovi se z přeložených atributů odstraňují `class`, `id`, `style` a atributy `on*`, protože `allowedClasses`/`allowedStyles = false` v Texy hlídají jen modifikátory syntaxe, ne surové HTML;
 - `allowedClasses` a `allowedStyles` jsou pro netrusted profily vždy `false`;
 - chybějící pravidla se zavírají, nikdy neotvírají;
 - neznámá syntaxe nebo neplatný atribut je chyba, ne tiché ignorování.
@@ -129,9 +131,11 @@ Profil se odvozuje z capability autora (`Profiles::forUser()`), nikdy z aktuáln
 
 U příspěvku je uložen **celý snapshot politiky** v metadatu `_wp_texy_policy` (JSON) včetně verze. Samostatné `_wp_texy_policy_version` není potřeba.
 
-Snapshot se vytvoří při uložení příspěvku podle oprávnění autora. Render snapshot použije jen tehdy, když je podmnožinou aktuální politiky autora; URL politika a nofollow se vždy přebírají z aktuální politiky. Upgrade pluginu ani změna definice profilů tak nemůže použít širší práva, než autor má nyní.
+Snapshot se vytvoří při uložení příspěvku. Změnil-li se obsah, je snapshot průnikem politiky autora a politiky uživatele, který obsah ukládá; editor bez `unfiltered_html` tak nemůže do trusted příspěvku uložit obsah, který by se vykreslil podle práv autora. K snapshotu se ukládá otisk obsahu (`_wp_texy_policy_hash`), podle kterého se pozná skutečná změna obsahu. Bez změny obsahu (rebuild cache, úprava metadat, bulk edit) se užší snapshot zachovává a nikdy se sám nerozšíří na aktuální politiku autora; povýšení autora proto neoživí dříve escapovaný obsah, dokud autor sám obsah nezmění a neuloží. Programatické uložení bez aktuálního uživatele politiku nerozšíří. Autosave a revize snapshot nemění.
 
-Změna oprávnění autora se projeví při dalším renderu i bez dalšího uložení příspěvku: snapshot, který by byl širší než aktuální politika, se ignoruje.
+Render používá průnik snapshotu, aktuální politiky autora a aktuální definice profilu, ke kterému snapshot patří; URL politika a nofollow se vždy přebírají z aktuální politiky. Upgrade pluginu ani změna definice profilů tak nemůže použít širší práva, než autor má nyní.
+
+Změna oprávnění autora se projeví při dalším renderu i bez dalšího uložení příspěvku: snapshot se ořízne na aktuální práva.
 
 ## 6. Ukládání a vykreslování obsahu
 
@@ -159,6 +163,8 @@ Excerpt se pod KSES vypínat nesmí: čte se přes `get_the_excerpt()` i pro Wor
 KSES se nikdy nevypíná globálně ani pro jiné post typy. `post_content` se ukládá beze změny; kontrola se přesouvá do renderu. Excerpt zůstává pod KSES.
 
 Proto render rozlišuje ověřený obsah příspěvku od cizího řetězce. Obsah, který nelze přesně odvodit z uloženého zdroje, se do Texy nepředá a projde standardním post KSES (`wp_kses_post()`); nikdy se nevypíše jako surové HTML.
+
+Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chybějící `vendor/`), zůstane při aktivním pluginu aspoň nouzový sanitizér z `Compat\Requirements`: obsah a excerpt příspěvků s `_wp_texy = 1` projdou `wp_kses_post()` místo výpisu surového zdroje. Deaktivaci pluginu ani ruční smazání jeho souborů ošetřit nelze; obojí je bezpečnostní riziko a readme před ním varuje.
 
 ### 6.3 Renderovací pipeline
 
@@ -310,7 +316,7 @@ Při deaktivaci pluginu se žádná data nemažou.
 Při úplném odinstalování plugin maže jen vlastní identifikátory:
 
 - options `wp_texy_settings`, `wp_texy_cache_epoch`, `wp_texy_version`;
-- post meta `_wp_texy`, `_wp_texy_policy`, `_wp_texy_html`, `_wp_texy_html_fingerprint`.
+- post meta `_wp_texy`, `_wp_texy_policy`, `_wp_texy_policy_hash`, `_wp_texy_html`, `_wp_texy_html_fingerprint`.
 
 Na multisite `uninstall.php` projde všechny weby sítě jen při **network aktivaci**; při běžné aktivaci na jednom webu uklidí pouze aktuální web (`switch_to_blog()` se používá jen pro network případ).
 

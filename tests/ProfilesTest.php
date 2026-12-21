@@ -46,7 +46,7 @@ final class ProfilesTest extends TestCase
         $policy = Profiles::forUser(2);
 
         self::assertSame(Profiles::AUTHOR, $policy->id);
-        self::assertSame(['p' => true, 'b' => true], $policy->allowedTags);
+        self::assertSame(['p' => [], 'b' => []], $policy->allowedTags);
         self::assertSame(false, $policy->allowedClasses);
         self::assertSame(false, $policy->allowedStyles);
     }

@@ -32,6 +32,9 @@ require_once WP_TEXY_DIR . 'src/Compat/Requirements.php';
     $problem = \WpTexy\Compat\Requirements::check(WP_TEXY_DIR);
 
     if ($problem !== null) {
+        // Plugin nenabootuje, ale uložený Texy zdroj se nesmí vypsat
+        // jako surové HTML: zůstane aspoň nouzový sanitizér.
+        \WpTexy\Compat\Requirements::registerEmergencySanitizer();
         \WpTexy\Compat\Requirements::report($problem);
         return;
     }

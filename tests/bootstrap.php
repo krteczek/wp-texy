@@ -45,6 +45,15 @@ final class WpTexyStubs
     /** @var array<int, list<string>>  ID uživatele => capability */
     public static array $caps = [];
 
+    /** Aktuální uživatel pro current_user_can() a get_current_user_id(). */
+    public static int $currentUserId = 1;
+
+    /** Vrací wp_is_post_autosave(). */
+    public static bool $isAutosave = false;
+
+    /** Vrací wp_is_post_revision(). */
+    public static bool $isRevision = false;
+
     /** @var array<string, array<string, mixed>>  KSES kontext => whitelist */
     public static array $kses = [];
 
@@ -117,6 +126,9 @@ final class WpTexyStubs
     public static function reset(): void
     {
         self::$caps = [];
+        self::$currentUserId = 1;
+        self::$isAutosave = false;
+        self::$isRevision = false;
         self::$kses = [];
         self::$options = [];
         self::$meta = [];
@@ -207,7 +219,12 @@ function user_can(mixed $user, string $cap, mixed ...$args): bool
 
 function current_user_can(string $cap, mixed ...$args): bool
 {
-    return user_can(1, $cap);
+    return user_can(WpTexyStubs::$currentUserId, $cap);
+}
+
+function get_current_user_id(): int
+{
+    return WpTexyStubs::$currentUserId;
 }
 
 function wp_kses_allowed_html(string $context = 'post'): array
@@ -343,12 +360,12 @@ function get_locale(): string
 
 function wp_is_post_autosave(int $post_id): bool
 {
-    return false;
+    return WpTexyStubs::$isAutosave;
 }
 
 function wp_is_post_revision(int $post_id): bool
 {
-    return false;
+    return WpTexyStubs::$isRevision;
 }
 
 function wp_verify_nonce(string $nonce, string|int $action = -1): mixed

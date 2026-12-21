@@ -34,6 +34,17 @@ final class WpToTexyConfigTranslator
     ];
 
     /**
+     * Atributy, které netrusted autor nesmí zapsat ani přes surové HTML.
+     *
+     * `allowedClasses`/`allowedStyles = false` v Texy hlídá jen modifikátory
+     * syntaxe, ne atributy v surovém HTML. Bez tohoto zákazu by autor mohl
+     * libovolným `style` překrýt rozhraní webu a libovolným `id`/`class`
+     * napodobit prvky administrace, i když mu WordPress `style` hodnotově
+     * filtruje a Texy politika třídy a styly zakazuje.
+     */
+    private const FORBIDDEN_ATTRIBUTES = ['class', 'id', 'style'];
+
+    /**
      * Získá oprávnění autora a seznam povolených HTML značek
      * pro daný KSES kontext.
      *
@@ -132,6 +143,23 @@ final class WpToTexyConfigTranslator
     }
 
     /**
+     * Povolené HTML značky pro autora bez `unfiltered_html`.
+     *
+     * Na rozdíl od allowedTagsFor() se neptá žádného konkrétního uživatele;
+     * slouží jako strop profilu `author` při kontrole uloženého snapshotu.
+     *
+     * @return array<string, list<string>>
+     */
+    public function allowedTagsWithoutUnfilteredHtml(string $context = 'post'): array
+    {
+        if (!function_exists('wp_kses_allowed_html')) {
+            throw new LogicException('WordPress API není dostupné.');
+        }
+
+        return $this->translateAllowedTags(wp_kses_allowed_html($context));
+    }
+
+    /**
      * Nastaví přeloženou konfiguraci do Texy instance.
      *
      * Neznámá syntaxe je chyba, ne tiché ignorování: překlep v profilu
@@ -200,24 +228,26 @@ final class WpToTexyConfigTranslator
     /**
      * Přeloží seznam povolených HTML značek a atributů.
      *
+     * Pozor na opačnou sémantiku hodnoty `true`: ve WordPress KSES znamená
+     * `'b' => true` značku bez atributů, v Texy `allowedTags` naopak značku
+     * se všemi atributy. Překlad proto `true` převádí na prázdný seznam
+     * a globální `'*' => true` zahazuje úplně; jinak by prošel například
+     * `<b onclick="...">` z kontextu `comment`.
+     *
      * @param array<array-key, mixed> $allowedHtml
-     * @return array<string, bool|list<string>>
+     * @return array<string, list<string>>
      */
     private function translateAllowedTags(array $allowedHtml): array
     {
         $translated = [];
 
         // Globální atributy, které platí pro všechny značky.
-        $globalAttributes = [];
-
         if (isset($allowedHtml['*'])) {
             $globalAttributes = $this->translateAttributes($allowedHtml['*']);
-        }
 
-        if ($globalAttributes === true) {
-            $translated['*'] = true;
-        } elseif ($globalAttributes !== []) {
-            $translated['*'] = $globalAttributes;
+            if ($globalAttributes !== []) {
+                $translated['*'] = $globalAttributes;
+            }
         }
 
         foreach ($allowedHtml as $tag => $attributes) {
@@ -230,15 +260,8 @@ final class WpToTexyConfigTranslator
                 continue;
             }
 
-            $tagAttributes = $this->translateAttributes($attributes);
-
-            if ($tagAttributes === true) {
-                $translated[$tag] = true;
-                continue;
-            }
-
             $translated[$tag] = array_values(
-                array_unique($tagAttributes),
+                array_unique($this->translateAttributes($attributes)),
             );
         }
 
@@ -250,16 +273,13 @@ final class WpToTexyConfigTranslator
      *
      * WordPress může u atributu definovat také konkrétní
      * povolené hodnoty. Ty Texy allowedTags neumí vyjádřit,
-     * proto takové atributy nepovolujeme.
+     * proto takové atributy nepovolujeme. Hodnota `true` u celé značky
+     * znamená ve WordPressu „bez atributů“, tedy prázdný seznam.
      *
-     * @return true|list<string>
+     * @return list<string>
      */
-    private function translateAttributes(mixed $attributes): array|true
+    private function translateAttributes(mixed $attributes): array
     {
-        if ($attributes === true) {
-            return true;
-        }
-
         if (!is_array($attributes)) {
             return [];
         }
@@ -270,6 +290,10 @@ final class WpToTexyConfigTranslator
             if (
                 is_string($attribute)
                 && preg_match('/^[a-z][a-z0-9:_-]*$/D', $attribute) === 1
+                && !in_array($attribute, self::FORBIDDEN_ATTRIBUTES, true)
+                // Atributy on* jsou obsluhy událostí; netrusted autor je
+                // nesmí dostat ani tehdy, když je filtr do KSES přidá.
+                && !str_starts_with($attribute, 'on')
                 && $allowed === true
             ) {
                 $translated[] = $attribute;

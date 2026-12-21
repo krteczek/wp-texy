@@ -46,7 +46,8 @@ final class TranslatorTest extends TestCase
             'allowed_html' => ['p' => true, 'b' => true],
         ]);
 
-        self::assertSame(['p' => true, 'b' => true], $config['allowedTags']);
+        // Ve WordPress KSES znamená true značku bez atributů, ne se všemi.
+        self::assertSame(['p' => [], 'b' => []], $config['allowedTags']);
         self::assertSame(false, $config['allowedClasses']);
         self::assertSame(false, $config['allowedStyles']);
     }
@@ -71,14 +72,15 @@ final class TranslatorTest extends TestCase
         $config = $this->translator->translate([
             'unfiltered_html' => false,
             'allowed_html' => [
-                '*' => ['class' => true],
+                '*' => ['class' => true, 'title' => true],
                 'p' => true,
                 'em' => [],
             ],
         ]);
 
-        self::assertSame(['class'], $config['allowedTags']['*']);
-        self::assertSame(true, $config['allowedTags']['p']);
+        // class se netrusted autorovi nepřenáší, ostatní globální atributy ano.
+        self::assertSame(['title'], $config['allowedTags']['*']);
+        self::assertSame([], $config['allowedTags']['p']);
         self::assertSame([], $config['allowedTags']['em']);
     }
 
@@ -92,7 +94,7 @@ final class TranslatorTest extends TestCase
 
         $tags = $this->translator->allowedTagsFor('comment', 2);
 
-        self::assertSame(['b' => true], $tags);
+        self::assertSame(['b' => []], $tags);
         self::assertSame('comment', \WpTexyStubs::$lastKsesContext);
     }
 
@@ -118,6 +120,80 @@ final class TranslatorTest extends TestCase
         self::assertSame(['p' => true], $texy->htmlPolicy->allowedTags);
         self::assertSame(false, $texy->htmlPolicy->allowedClasses);
         self::assertSame(false, $texy->htmlPolicy->allowedStyles);
+    }
+
+    #[Test]
+    public function globalTrueIsDroppedAndEventAttributesAreForbidden(): void
+    {
+        $config = $this->translator->translate([
+            'unfiltered_html' => false,
+            'allowed_html' => [
+                '*' => true,
+                'b' => true,
+                'a' => ['href' => true, 'onclick' => true],
+            ],
+        ]);
+
+        // '* => true' by v Texy znamenalo libovolný atribut všude.
+        self::assertArrayNotHasKey('*', $config['allowedTags']);
+        self::assertSame([], $config['allowedTags']['b']);
+        self::assertSame(['href'], $config['allowedTags']['a']);
+    }
+
+    #[Test]
+    public function classIdAndStyleAreRemovedForUntrusted(): void
+    {
+        $config = $this->translator->translate([
+            'unfiltered_html' => false,
+            'allowed_html' => [
+                '*' => ['class' => true, 'id' => true, 'style' => true, 'lang' => true],
+                'div' => ['class' => true, 'id' => true, 'style' => true, 'title' => true],
+            ],
+        ]);
+
+        self::assertSame(['lang'], $config['allowedTags']['*']);
+        self::assertSame(['title'], $config['allowedTags']['div']);
+    }
+
+    #[Test]
+    public function commentContextRenderStripsEventAttributes(): void
+    {
+        \WpTexyStubs::$kses = [
+            'comment' => ['b' => true, 'strong' => true],
+        ];
+
+        $html = \wp_texy_render(
+            '<b onclick="alert(5)">tucne</b>',
+            ['author_id' => 2, 'context' => 'comment'],
+        );
+
+        self::assertStringContainsString('<b>tucne</b>', $html);
+        self::assertStringNotContainsString('onclick', $html);
+    }
+
+    #[Test]
+    public function authorRenderStripsClassIdAndStyleButTrustedKeepsThem(): void
+    {
+        \WpTexyStubs::$kses = [
+            'post' => [
+                '*' => ['class' => true, 'id' => true, 'style' => true, 'title' => true],
+                'div' => ['class' => true, 'id' => true, 'style' => true, 'title' => true],
+            ],
+        ];
+
+        $source = '<div id="wpadminbar" class="x" style="position:fixed;inset:0" title="t">overlay</div>';
+
+        $authorHtml = \wp_texy_render($source, ['author_id' => 2]);
+
+        self::assertStringContainsString('overlay', $authorHtml);
+        self::assertStringNotContainsString('wpadminbar', $authorHtml);
+        self::assertStringNotContainsString('class=', $authorHtml);
+        self::assertStringNotContainsString('style=', $authorHtml);
+
+        $trustedHtml = \wp_texy_render($source, ['author_id' => 1]);
+
+        self::assertStringContainsString('id="wpadminbar"', $trustedHtml);
+        self::assertStringContainsString('style="position:fixed;inset:0"', $trustedHtml);
     }
 
     #[Test]

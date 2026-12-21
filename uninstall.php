@@ -21,6 +21,7 @@ $cleanup = static function (): void {
     // Post meta
     delete_post_meta_by_key('_wp_texy');
     delete_post_meta_by_key('_wp_texy_policy');
+    delete_post_meta_by_key('_wp_texy_policy_hash');
     delete_post_meta_by_key('_wp_texy_html');
     delete_post_meta_by_key('_wp_texy_html_fingerprint');
 };

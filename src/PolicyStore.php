@@ -18,6 +18,16 @@ final class PolicyStore
 {
     public const META = '_wp_texy_policy';
 
+    /**
+     * Otisk obsahu (post_content + post_excerpt), ke kterému snapshot patří.
+     *
+     * Rozlišuje uložení, které obsah skutečně změnilo, od pouhého
+     * přebudování cache nebo úpravy metadat: jen změna obsahu smí
+     * snapshot přepočítat podle ukládajícího, jinak se užší snapshot
+     * zachovává a nikdy se sám nerozšíří.
+     */
+    public const HASH_META = '_wp_texy_policy_hash';
+
     public static function forPost(int $postId): ?Policy
     {
         if ($postId <= 0) {
@@ -59,10 +69,40 @@ final class PolicyStore
         }
     }
 
+    /**
+     * Otisk obsahu uložený se snapshotem, nebo null u starších příspěvků.
+     */
+    public static function hashForPost(int $postId): ?string
+    {
+        if ($postId <= 0) {
+            return null;
+        }
+
+        $hash = get_post_meta($postId, self::HASH_META, true);
+
+        return is_string($hash) && $hash !== '' ? $hash : null;
+    }
+
+    public static function storeHash(int $postId, string $hash): void
+    {
+        if ($postId > 0) {
+            update_post_meta($postId, self::HASH_META, $hash);
+        }
+    }
+
+    /**
+     * Otisk zdroje, ke kterému se snapshot váže.
+     */
+    public static function contentHash(string $content, string $excerpt): string
+    {
+        return hash('sha256', $content . "\0" . $excerpt);
+    }
+
     public static function delete(int $postId): void
     {
         if ($postId > 0) {
             delete_post_meta($postId, self::META);
+            delete_post_meta($postId, self::HASH_META);
         }
     }
 }
