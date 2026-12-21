@@ -88,6 +88,7 @@ Without an author the strictest `guest` profile is used. Add `post_id` to use th
 * Fixed: exceptions outside the Texy render itself no longer turn output into a 500 or raw HTML; output fails closed to the escaped source and `wp_texy_policy()`/`wp_texy_config()` return safe strict defaults on error.
 * Fixed: the render cache holds several fingerprint slots per post instead of one, error fallbacks are never cached as successful HTML, and cache rebuild counts only posts that actually end up with valid cached HTML.
 * Changed: the `author` profile no longer includes the `HtmlComment` syntax; render cache format bumped to 4.
+* Changed: the processed Texy source limit is lowered from 1 MiB to 160 KiB, matching Texyla; a longer source fails closed to the escaped source instead of rendering (saving and editing are unaffected).
 * Changed: CI runs on PHP 8.4/8.5/8.6 with integration tests against pinned WordPress 7.0 and 7.2, and the release workflow depends on the full CI checks before publishing.
 
 = 0.1.0 =

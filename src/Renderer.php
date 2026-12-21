@@ -21,8 +21,8 @@ use Texy\Texy;
  */
 final class Renderer
 {
-    /** Pojistka proti patologickému vstupu (1 MiB). */
-    public const MAX_SOURCE_LENGTH = 1048576;
+    /** Pojistka proti patologickému vstupu (160 KiB, shodně s Texylou). */
+    public const MAX_SOURCE_LENGTH = 163840;
 
     public const DEFAULT_LOCALE = 'cs';
 

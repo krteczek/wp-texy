@@ -62,6 +62,19 @@ final class RendererTest extends TestCase
     }
 
     #[Test]
+    public function sourceLengthLimitIs160KiB(): void
+    {
+        self::assertSame(163840, Renderer::MAX_SOURCE_LENGTH);
+
+        $html = (new Renderer())->render(
+            str_repeat('a', Renderer::MAX_SOURCE_LENGTH),
+            Profiles::forUser(0),
+        );
+
+        self::assertStringContainsString(str_repeat('a', Renderer::MAX_SOURCE_LENGTH), $html);
+    }
+
+    #[Test]
     public function rejectsTooLongSource(): void
     {
         $this->expectException(RuntimeException::class);

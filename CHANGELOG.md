@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The processed Texy source limit is lowered from 1 MiB to 160 KiB, matching Texyla's request ceiling; a longer source is not rendered and output fails closed to the escaped source (saving and editing are unaffected).
 - CI runs unit tests and PHPStan on PHP 8.4, 8.5 and 8.6 and integration tests against pinned WordPress 7.0 and 7.2; the release workflow now depends on the full CI checks (unit tests, PHPStan, integration tests, package verification) before publishing.
 - The `author` profile no longer includes the `HtmlComment` syntax, so raw HTML comments cannot smuggle markup past the profile.
 - Render cache format bumped to 4 (several fingerprint slots in one post meta record; format 3 was the single-record fingerprint + HTML layout).
