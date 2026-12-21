@@ -152,7 +152,7 @@ final class PluginIntegrationTest extends TestCase
 
         Plugin::instance()->ensurePolicy($postId);
 
-        // Záznam cache je JSON s otiskem (f) a HTML (h).
+        // Záznam cache je JSON se sloty otisk => HTML (formát 4).
         $record = get_post_meta($postId, '_wp_texy_html', true);
 
         self::assertIsString($record);
@@ -160,8 +160,13 @@ final class PluginIntegrationTest extends TestCase
         $decoded = json_decode($record, true);
 
         self::assertIsArray($decoded);
-        self::assertIsString($decoded['h'] ?? null);
-        self::assertStringContainsString('C:\\Users\\foo', $decoded['h']);
+        self::assertIsArray($decoded['e'] ?? null);
+        self::assertNotEmpty($decoded['e']);
+
+        foreach ($decoded['e'] as $html) {
+            self::assertIsString($html);
+            self::assertStringContainsString('C:\\Users\\foo', $html);
+        }
     }
 
     #[Test]
