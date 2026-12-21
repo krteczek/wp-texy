@@ -136,12 +136,18 @@ final class PluginIntegrationTest extends TestCase
         };
         add_filter('wp_texy_policy', $throwingFilter, 10, 2);
 
+        $previousUserId = get_current_user_id();
+
         try {
+            // Ukládající musí být skutečný přihlášený uživatel, jinak se
+            // větev se saver filtrem v ensurePolicy vůbec neprovede.
+            wp_set_current_user(1);
             wp_update_post([
                 'ID' => $postId,
                 'post_content' => wp_slash('Zmeneny **text**.'),
             ]);
         } finally {
+            wp_set_current_user($previousUserId);
             remove_filter('wp_texy_policy', $throwingFilter, 10);
         }
 
