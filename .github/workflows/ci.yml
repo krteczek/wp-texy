@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -10,6 +11,11 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5', '8.6']
+    name: tests (PHP ${{ matrix.php }})
 
     steps:
       - name: Checkout
@@ -18,7 +24,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: ${{ matrix.php }}
           tools: composer:v2
           coverage: none
 
@@ -36,6 +42,11 @@ jobs:
 
   integration:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        wp: ['7.0', '7.2']
+    name: integration (WP ${{ matrix.wp }})
 
     services:
       mysql:
@@ -73,7 +84,7 @@ jobs:
       - name: Install WordPress
         run: |
           mkdir -p /tmp/wp
-          wp core download --path=/tmp/wp --allow-root
+          wp core download --path=/tmp/wp --version=${{ matrix.wp }} --allow-root
           wp config create --path=/tmp/wp --dbname=wordpress --dbuser=root --dbpass=root --dbhost=127.0.0.1:3306 --allow-root
           wp core install --path=/tmp/wp --url=http://localhost --title="WP Texy CI" --admin_user=admin --admin_password=password --admin_email=ci@example.com --skip-email --allow-root
           ln -s "$GITHUB_WORKSPACE" /tmp/wp/wp-content/plugins/wp-texy
