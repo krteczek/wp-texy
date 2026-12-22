@@ -33,9 +33,10 @@ final class Cache
     /**
      * Cache format version. Changing it also invalidates fingerprints
      * created by an older plugin version (4: multiple fingerprint => HTML
-     * slots in a single record).
+     * slots in a single record; 5: HtmlAttributePolicyPass enforces the
+     * attribute and URL policy on raw HTML for every profile).
      */
-    private const FORMAT = 4;
+    private const FORMAT = 5;
 
     /** How many segments of one post are kept (full content, pages, detail, excerpt). */
     private const MAX_ENTRIES = 6;

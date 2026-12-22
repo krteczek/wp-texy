@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the plugin cannot boot (unsupported WordPress/PHP version or missing `vendor/`), an emergency sanitizer still passes stored Texy content and excerpts through `wp_kses_post()` instead of printing the raw source. Deactivation remains a documented security risk.
 - The KSES-to-Texy translator no longer copies `'tag' => true` verbatim: in WordPress it means "no attributes", in Texy "all attributes", so event attributes such as `onclick` could pass in the `comment` context. Global `'*' => true` is dropped.
 - Untrusted authors can no longer write arbitrary `class`, `id`, `style` or `on*` attributes in raw HTML; they are removed during KSES translation, matching `allowedClasses`/`allowedStyles = false`.
+- A render pass (`HtmlAttributePolicyPass`) now enforces `allowedClasses`/`allowedStyles` and the URL policy on raw HTML attributes for every profile, including trusted: URL attributes the Texy URL policy does not know (`poster`, `longdesc`, `data`, `formaction`, …) are checked by link/image category, so `poster="javascript:…"` no longer passes even for a trusted author, and a policy arriving through a filter or custom syntax cannot reopen closed attributes. Cache format bumped to 5.
 
 ## [0.1.0] - 2026-12-12
 

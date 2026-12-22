@@ -404,6 +404,30 @@ final class ContentPipelineIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function authorRawHtmlAttributesRespectPolicy(): void
+    {
+        $authorId = $this->createUntrustedAuthor();
+        $post = $this->createRawPost(
+            '<div class="x" id="y" style="color:red" title="t">'
+            . '<video poster="javascript:alert(1)"></video>'
+            . '<img src="https://example.com/x.png" longdesc="javascript:alert(1)">'
+            . '</div>',
+            $authorId,
+        );
+
+        $html = $this->inQuery($post, true, static fn (): string => apply_filters('the_content', get_the_content()));
+
+        self::assertStringContainsString('title="t"', $html);
+        self::assertStringContainsString('src="https://example.com/x.png"', $html);
+        self::assertStringNotContainsString('class="x"', $html);
+        self::assertStringNotContainsString('id="y"', $html);
+        self::assertStringNotContainsString('style="color:red"', $html);
+        self::assertStringNotContainsString('poster=', $html);
+        self::assertStringNotContainsString('longdesc=', $html);
+        self::assertStringNotContainsString('javascript:', $html);
+    }
+
+    #[Test]
     public function untrustedTexySaveKeepsExcerptUnderKses(): void
     {
         $authorId = $this->createUntrustedAuthor();

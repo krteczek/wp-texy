@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Texy\Texy;
+use WpTexy\Policy;
 
 /**
  * Bezpečnostní vlastnosti výstupu pro jednotlivé profily.
@@ -62,6 +63,96 @@ final class RenderTest extends TestCase
         $html = $this->render(1, '<script>alert(1)</script>');
 
         self::assertStringContainsString('<script>', $html);
+    }
+
+    #[Test]
+    public function authorCannotUseClosedAttributesOrUncheckedUrlAttributes(): void
+    {
+        \WpTexyStubs::$kses = [
+            'post' => [
+                'div' => ['class' => true, 'id' => true, 'style' => true, 'title' => true],
+                'video' => ['poster' => true],
+                'img' => ['src' => true, 'longdesc' => true],
+            ],
+        ];
+
+        $html = $this->render(
+            2,
+            '<div class="x" id="y" style="color:red" title="t">'
+            . '<video poster="javascript:alert(1)"></video>'
+            . '<img src="https://example.com/x.png" longdesc="javascript:alert(1)">'
+            . '</div>',
+        );
+
+        self::assertStringContainsString('title="t"', $html);
+        self::assertStringContainsString('src="https://example.com/x.png"', $html);
+        self::assertStringNotContainsString('class=', $html);
+        self::assertStringNotContainsString(' id=', $html);
+        self::assertStringNotContainsString('style=', $html);
+        self::assertStringNotContainsString('poster=', $html);
+        self::assertStringNotContainsString('longdesc=', $html);
+    }
+
+    #[Test]
+    public function trustedRawHtmlStillHonoursUrlPolicy(): void
+    {
+        $html = $this->render(
+            1,
+            '<div class="x" style="color:red">'
+            . '<video poster="javascript:alert(1)"></video>'
+            . '<video poster="https://example.com/poster.jpg"></video>'
+            . '<img src="https://example.com/x.png" longdesc="javascript:alert(1)">'
+            . '<img src="https://example.com/y.png" longdesc="https://example.com/desc">'
+            . '</div>',
+        );
+
+        self::assertStringContainsString('class="x"', $html);
+        self::assertStringContainsString('style="color:red"', $html);
+        self::assertStringContainsString('poster="https://example.com/poster.jpg"', $html);
+        self::assertStringContainsString('longdesc="https://example.com/desc"', $html);
+        self::assertStringNotContainsString('javascript:', $html);
+    }
+
+    #[Test]
+    public function policyPassClosesAttributesEvenWithAllTagsAllowed(): void
+    {
+        $policy = new Policy(
+            'test',
+            ['*' => true],
+            allowedTags: true,
+            allowedClasses: false,
+            allowedStyles: false,
+        );
+        $texy = new Texy();
+        $policy->applyTo($texy);
+
+        $html = $texy->toHtml('<div class="x" id="y" style="color:red">X</div>');
+
+        self::assertStringContainsString('<div>', $html);
+        self::assertStringNotContainsString('class=', $html);
+        self::assertStringNotContainsString('id=', $html);
+        self::assertStringNotContainsString('style=', $html);
+    }
+
+    #[Test]
+    public function policyPassFiltersRawClassAllowlist(): void
+    {
+        $policy = new Policy(
+            'test',
+            ['*' => true],
+            allowedTags: true,
+            allowedClasses: ['keep'],
+            allowedStyles: false,
+        );
+        $texy = new Texy();
+        $policy->applyTo($texy);
+
+        $html = $texy->toHtml('<div class="keep drop" id="id" style="color:red">X</div>');
+
+        self::assertStringContainsString('class="keep"', $html);
+        self::assertStringNotContainsString('drop', $html);
+        self::assertStringNotContainsString('id=', $html);
+        self::assertStringNotContainsString('style=', $html);
     }
 
     #[Test]

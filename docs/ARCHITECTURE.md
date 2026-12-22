@@ -98,6 +98,8 @@ Pro překlad WordPress pravidel se používá `wp_kses_allowed_html()` a `WpToTe
 - chybějící pravidla se zavírají, nikdy neotvírají;
 - neznámá syntaxe nebo neplatný atribut je chyba, ne tiché ignorování.
 
+Po `HtmlSanitizePass` ještě surové HTML značky procházejí `HtmlAttributePolicyPass`, který `allowedClasses`/`allowedStyles` dovynutí i na atributech mimo Texy modifikátory — politika tak platí bez ohledu na to, odkud vznikla (translator, filtr `wp_texy_policy`, vlastní syntaxe se širokým `allowedTags`). `style` s allowlistem stylů se maže celý, protože allowlist nejde aplikovat na hodnotu surového atributu. `srcdoc` a `ping` pass vědomě nekryje: netrusted autory drží denylist v translatoru, u trusted (`unfiltered_html`) jsou záměr jako zbytek jejich surového HTML.
+
 ### 4.3 URL politika
 
 `UrlPolicy` kontroluje povolená schémata URL. Platí pro odkazy a obrázky vytvořené Texy syntaxí i pro URL v surovém HTML.
@@ -106,6 +108,7 @@ Pro překlad WordPress pravidel se používá `wp_kses_allowed_html()` a `WpToTe
 - obrázky: `http`, `https`;
 - relativní URL bez schématu jsou povolené;
 - `javascript:` a další nebezpečná schémata jsou odmítnuta vždy, i pro trusted profil;
+- URL atributy, které Texy URL politika nezná (`poster`, `longdesc`, `data`, `formaction`, `usemap` a další), kontroluje `HtmlAttributePolicyPass` u všech surových HTML značek podle odpovídajícího pravidla pro odkaz nebo obrázek, takže ani trusted autorovi `poster="javascript:…"` neprojde;
 - průnik politik protíná i schémata (jako množiny schémat), takže author ukládající trusted příspěvek nedostane `ftp`, které sám nemá; vzor schémat, který nejde rozparsovat na seznam schémat (`~schéma:|schéma?:~A`), v průniku fail closed nepustí žádné schéma a filtr `wp_texy_policy` jím politiku zúžit nemůže, zatímco skutečné zúžení seznamu schémat filtrem projde.
 
 ### 4.4 Safe Mode

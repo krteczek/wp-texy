@@ -122,6 +122,12 @@ final class Policy
         $texy->urlPolicy->linkPattern = $this->linkSchemes;
         $texy->urlPolicy->imagePattern = $this->imageSchemes;
         $texy->htmlOutput->linkNoFollow = $this->linkNoFollow;
+
+        // HtmlPolicy filters raw HTML attributes by name only. The extra
+        // pass enforces allowedClasses/allowedStyles and the URL policy on
+        // raw HTML tags too, including tags no Texy syntax created. Passes
+        // added here run after the built-in HtmlSanitizePass.
+        $texy->addPass((new HtmlAttributePolicyPass($texy->htmlPolicy, $texy->urlPolicy))->process(...));
     }
 
     /**
