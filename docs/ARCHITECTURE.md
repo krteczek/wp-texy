@@ -98,7 +98,7 @@ Pro překlad WordPress pravidel se používá `wp_kses_allowed_html()` a `WpToTe
 - chybějící pravidla se zavírají, nikdy neotvírají;
 - neznámá syntaxe nebo neplatný atribut je chyba, ne tiché ignorování.
 
-Po `HtmlSanitizePass` ještě surové HTML značky procházejí `HtmlAttributePolicyPass`, který `allowedClasses`/`allowedStyles` dovynutí i na atributech mimo Texy modifikátory — politika tak platí bez ohledu na to, odkud vznikla (translator, filtr `wp_texy_policy`, vlastní syntaxe se širokým `allowedTags`). `style` s allowlistem stylů se maže celý, protože allowlist nejde aplikovat na hodnotu surového atributu. `srcdoc` a `ping` pass vědomě nekryje: netrusted autory drží denylist v translatoru, u trusted (`unfiltered_html`) jsou záměr jako zbytek jejich surového HTML.
+Po `HtmlSanitizePass` ještě surové HTML značky procházejí `HtmlAttributePolicyPass`, který `allowedClasses`/`allowedStyles` dovynutí i na atributech mimo Texy modifikátory — politika tak platí bez ohledu na to, odkud vznikla (translator, filtr `wp_texy_policy`, vlastní syntaxe se širokým `allowedTags`). `style` s allowlistem stylů se maže celý, protože allowlist nejde aplikovat na hodnotu surového atributu. `on*` atributy a `srcdoc` pass odstraňuje každé netrusted politice, takže je široké `allowedTags` z filtru znovu neotevře; trusted (`unfiltered_html`) je má záměrně jako zbytek svého surového HTML. Trusted se pozná podle id profilu a vypnutého nofollow, ne podle `allowedTags`. `ping` pass odstraňuje vždy, i trusted — prohlížeč by kliknutí hlásil na cizí adresu, v obsahu příspěvku nemá co dělat. Seznam URL atributů v passu je statický záměrně, ne dynamický z `wp_kses_uri_attributes()`, aby bylo pod kontrolou, co se kontroluje.
 
 ### 4.3 URL politika
 

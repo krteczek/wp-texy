@@ -98,19 +98,25 @@ final class RenderTest extends TestCase
     {
         $html = $this->render(
             1,
-            '<div class="x" style="color:red">'
+            '<div class="x" style="color:red" onclick="alert(1)">'
             . '<video poster="javascript:alert(1)"></video>'
             . '<video poster="https://example.com/poster.jpg"></video>'
             . '<img src="https://example.com/x.png" longdesc="javascript:alert(1)">'
             . '<img src="https://example.com/y.png" longdesc="https://example.com/desc">'
+            . '<iframe srcdoc="<p>hi</p>"></iframe>'
+            . '<a href="https://example.com" ping="https://tracker.example/ping">odkaz</a>'
             . '</div>',
         );
 
         self::assertStringContainsString('class="x"', $html);
         self::assertStringContainsString('style="color:red"', $html);
+        self::assertStringContainsString('onclick="alert(1)"', $html);
+        self::assertStringContainsString('srcdoc=', $html);
         self::assertStringContainsString('poster="https://example.com/poster.jpg"', $html);
         self::assertStringContainsString('longdesc="https://example.com/desc"', $html);
         self::assertStringNotContainsString('javascript:', $html);
+        // ping is removed for everyone, trusted included.
+        self::assertStringNotContainsString('ping=', $html);
     }
 
     #[Test]
@@ -126,12 +132,20 @@ final class RenderTest extends TestCase
         $texy = new Texy();
         $policy->applyTo($texy);
 
-        $html = $texy->toHtml('<div class="x" id="y" style="color:red">X</div>');
+        $html = $texy->toHtml(
+            '<div class="x" id="y" style="color:red" onclick="alert(1)">X</div>'
+            . '<iframe srcdoc="<p>hi</p>"></iframe>'
+            . '<a href="https://example.com" ping="https://tracker.example/ping">odkaz</a>',
+        );
 
         self::assertStringContainsString('<div>', $html);
         self::assertStringNotContainsString('class=', $html);
         self::assertStringNotContainsString('id=', $html);
         self::assertStringNotContainsString('style=', $html);
+        // A wide allowedTags does not make the policy trusted.
+        self::assertStringNotContainsString('onclick=', $html);
+        self::assertStringNotContainsString('srcdoc=', $html);
+        self::assertStringNotContainsString('ping=', $html);
     }
 
     #[Test]

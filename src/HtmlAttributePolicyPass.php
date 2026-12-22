@@ -25,10 +25,12 @@ use Texy\UrlPolicy;
  * built-in document passes) and removes whatever the policy does not allow,
  * for every profile including trusted.
  *
- * Deliberately not covered: `srcdoc` and `ping`. For non-trusted authors
- * the translator denylist removes them before they reach the policy; for
- * trusted authors (unfiltered_html) they are intentional, like the rest of
- * their raw HTML.
+ * Event attributes (`on*`) and `srcdoc` are removed for every non-trusted
+ * policy, so a wide allowedTags cannot reopen them; for trusted authors
+ * (unfiltered_html) they are intentional, like the rest of their raw HTML.
+ * `ping` is removed unconditionally, trusted included: it makes the
+ * browser report clicks to an arbitrary address, which has no place in
+ * post content.
  */
 final class HtmlAttributePolicyPass
 {
@@ -59,6 +61,7 @@ final class HtmlAttributePolicyPass
     public function __construct(
         private readonly HtmlPolicy $htmlPolicy,
         private readonly UrlPolicy $urlPolicy,
+        private readonly bool $trusted,
     ) {
     }
 
@@ -80,6 +83,16 @@ final class HtmlAttributePolicyPass
     {
         foreach ($attributes as $rawName => $value) {
             $name = strtolower((string) $rawName);
+
+            if ($name === 'ping') {
+                unset($attributes[$rawName]);
+                continue;
+            }
+
+            if (!$this->trusted && ($name === 'srcdoc' || str_starts_with($name, 'on'))) {
+                unset($attributes[$rawName]);
+                continue;
+            }
 
             if ($name === 'class') {
                 $this->sanitizeClasses($attributes, $rawName, $value);

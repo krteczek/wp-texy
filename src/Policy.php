@@ -84,6 +84,23 @@ final class Policy
     }
 
     /**
+     * Is this the trusted (unfiltered_html) policy?
+     *
+     * The signal is the profile id together with disabled nofollow, which
+     * only the trusted profile has. `allowedTags === true` alone is not
+     * enough: a policy arriving through a filter or a custom syntax may
+     * carry a wide allowedTags without being trusted. The conjunction
+     * cannot be forged for a non-trusted author either — the narrowing
+     * validation (isSubsetOf()) rejects disabled nofollow against a base
+     * policy that requires it, and intersecting with a non-trusted policy
+     * re-enables nofollow and drops the trusted id.
+     */
+    public function isTrusted(): bool
+    {
+        return $this->id === Profiles::TRUSTED && !$this->linkNoFollow;
+    }
+
+    /**
      * Applies the policy to a Texy instance. Anything the policy does not
      * explicitly allow stays forbidden (fail closed).
      */
@@ -127,7 +144,11 @@ final class Policy
         // pass enforces allowedClasses/allowedStyles and the URL policy on
         // raw HTML tags too, including tags no Texy syntax created. Passes
         // added here run after the built-in HtmlSanitizePass.
-        $texy->addPass((new HtmlAttributePolicyPass($texy->htmlPolicy, $texy->urlPolicy))->process(...));
+        $texy->addPass((new HtmlAttributePolicyPass(
+            $texy->htmlPolicy,
+            $texy->urlPolicy,
+            $this->isTrusted(),
+        ))->process(...));
     }
 
     /**
