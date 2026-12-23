@@ -128,6 +128,30 @@ final class ApiTest extends TestCase
         self::assertTrue($config['is_texy']);
         self::assertIsArray($config['allowed_syntax']);
         self::assertSame(['post', 'page'], $config['post_types']);
+        // Komentáře jsou opt-in: bez vědomého zapnutí majitelem false,
+        // aby editor v komentářích nenabízel, co se nerenderuje.
+        self::assertFalse($config['comments']);
+        self::assertTrue($config['terms']);
+        self::assertSame(Settings::DEFAULTS['excerpt_words'], $config['excerpt_words']);
+        // Limit musí sedět s konstantou renderu, ne s duplicitním číslem.
+        self::assertSame(Plugin::MAX_GUEST_SOURCE_LENGTH, $config['guest_source_limit']);
+    }
+
+    #[Test]
+    public function configReportsEnabledCommentsAndSettings(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = [
+            'comments' => true,
+            'terms' => false,
+            'excerpt_words' => 30,
+        ];
+
+        $config = \wp_texy_config(['author_id' => 0]);
+
+        self::assertTrue($config['comments']);
+        self::assertFalse($config['terms']);
+        self::assertSame(30, $config['excerpt_words']);
+        self::assertSame(Plugin::MAX_GUEST_SOURCE_LENGTH, $config['guest_source_limit']);
     }
 
     #[Test]

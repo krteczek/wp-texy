@@ -108,6 +108,10 @@ final class FailClosedTest extends TestCase
         self::assertSame([], $config['allowed_syntax']);
         self::assertSame([], $config['post_types']);
         self::assertNull($config['is_texy']);
+        // Bez ověřitelné konfigurace se komentářový editor nenabízí.
+        self::assertFalse($config['comments']);
+        self::assertFalse($config['terms']);
+        self::assertSame(\WpTexy\Plugin::MAX_GUEST_SOURCE_LENGTH, $config['guest_source_limit']);
     }
 
     #[Test]

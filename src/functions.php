@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use WpTexy\Plugin;
 use WpTexy\Policy;
 use WpTexy\PolicyStore;
 use WpTexy\PostMeta;
@@ -386,6 +387,12 @@ if (!function_exists('wp_texy_config')) {
                     'hyphenation' => true,
                 ],
                 'post_types' => [],
+                // Fail closed: without a verifiable configuration the
+                // consumer must not offer the comment editor.
+                'comments' => false,
+                'terms' => false,
+                'excerpt_words' => Settings::DEFAULTS['excerpt_words'],
+                'guest_source_limit' => Plugin::MAX_GUEST_SOURCE_LENGTH,
             ];
         }
     }
@@ -406,9 +413,11 @@ if (!function_exists('wp_texy_config')) {
             ? $context['locale']
             : (function_exists('get_locale') ? (string) get_locale() : Renderer::DEFAULT_LOCALE);
 
+        $settings = function_exists('get_option') ? (new Settings())->all() : Settings::DEFAULTS;
+
         $renderConfig = isset($context['render_config']) && $context['render_config'] instanceof RenderConfig
             ? $context['render_config']
-            : (function_exists('get_option') ? (new Settings())->renderConfig() : new RenderConfig());
+            : RenderConfig::fromArray($settings);
 
         $isTexy = $postId > 0 && function_exists('get_post_meta')
             ? PostMeta::isTexy($postId)
@@ -427,6 +436,20 @@ if (!function_exists('wp_texy_config')) {
                 'hyphenation' => $renderConfig->hyphenation,
             ],
             'post_types' => function_exists('get_option') ? PostTypes::effective(new Settings()) : [],
+            // Feature switches under the same names as in the settings,
+            // so an editor integration can tell whether the owner
+            // consciously enabled Texy comments / term descriptions
+            // without reaching into the settings itself.
+            'comments' => ($settings['comments'] ?? false) === true,
+            'terms' => ($settings['terms'] ?? false) === true,
+            'excerpt_words' => is_int($settings['excerpt_words'] ?? null)
+                ? $settings['excerpt_words']
+                : Settings::DEFAULTS['excerpt_words'],
+            // Byte ceiling for guest content (comments, term
+            // descriptions): above it the source is printed escaped
+            // instead of rendered. Straight from the render constant,
+            // so an editor byte counter cannot drift from the cap.
+            'guest_source_limit' => Plugin::MAX_GUEST_SOURCE_LENGTH,
         ];
     }
 }

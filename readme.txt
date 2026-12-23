@@ -111,13 +111,14 @@ Yes:
 
 `$html = wp_texy_render( $source, [ 'author_id' => $author_id ] );`
 
-Without an author the strictest `guest` profile is used. Add `post_id` to use the stored policy snapshot for a post. The optional `render_config` context key accepts a `WpTexy\RenderConfig` instance; `wp_texy_config()` returns a generic editor configuration.
+Without an author the strictest `guest` profile is used. Add `post_id` to use the stored policy snapshot for a post. The optional `render_config` context key accepts a `WpTexy\RenderConfig` instance; `wp_texy_config()` returns a generic editor configuration, including `comments`/`terms` (whether the owner enabled Texy comments and term descriptions), `excerpt_words` and `guest_source_limit` (the byte ceiling above which guest content is printed escaped instead of rendered).
 
 For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it returns the intersection of the post policy (author and stored snapshot) and the policy of the user saving or previewing, built the same way as when the snapshot is stored on save. Do not intersect two `wp_texy_policy()` calls yourself — a `wp_texy_policy` filter narrowing by `saver_id` would then apply on save but not in the preview. Invalid IDs and errors fail closed to the strictest policy.
 
 == Changelog ==
 
 = Unreleased =
+* Added: `wp_texy_config()` also returns `comments`, `terms`, `excerpt_words` and `guest_source_limit`, so an editor integration can tell whether Texy comments are enabled and match its byte counter to the guest render cap without reading the plugin settings.
 * Added: `wp_texy_effective_policy( $post_id, $saver_id )` returns the intersection of the post policy and the saver's policy for editor previews, so a `wp_texy_policy` filter narrowing by `saver_id` applies in the preview exactly as on save.
 * Security: policy intersection now intersects URL schemes too, so an author saving or previewing a trusted post no longer keeps the trusted-only `ftp` scheme; a filter may genuinely narrow the scheme list, and an unparseable scheme pattern fails closed to no schemes.
 * Changed: after activation Texy runs for the site owner's own content by default — post types `post` and `page`, category/tag descriptions, typography and hyphenation; comments stay opt-in (off by default). Every feature can be switched separately in settings, and the Plugins screen links to the settings page.

@@ -261,7 +261,9 @@ WP Texy! nezná konkrétní editor. Pro editory poskytuje generický payload:
 wp_texy_config( array $context = [] ): array
 ```
 
-Payload obsahuje `api_version`, `profile_id`, `policy_version`, `is_texy`, `allowed_syntax`, `locale`, `render_config` a `post_types`. Žádný klíč nesmí být specifický pro Texylu; konzument si je namapuje do svého UI.
+Payload obsahuje `api_version`, `profile_id`, `policy_version`, `is_texy`, `allowed_syntax`, `locale`, `render_config`, `post_types`, `comments`, `terms`, `excerpt_words` a `guest_source_limit`. Žádný klíč nesmí být specifický pro Texylu; konzument si je namapuje do svého UI.
+
+`comments` a `terms` jsou příznaky zapnutí Texy komentářů a popisů termínů pod stejnými názvy jako v nastavení — editorová integrace z nich pozná, zda majitel komentáře vědomě zapnul (opt-in, výchozí `false`), aniž by sahala do nastavení pluginu. `excerpt_words` je nastavený počet slov výpisu. `guest_source_limit` je bajtový strop guest zdroje (`Plugin::MAX_GUEST_SOURCE_LENGTH`, 16 KiB) přímo z konstanty renderu, aby počítadlo bajtů v editoru nemohlo ujít render capu; nad limitem se guest zdroj nerenderuje, jen escapovaně vypíše. Klíče jsou aditivní v rámci API verze 1 (konzument je detekuje přítomností klíče); při chybě konfigurace vrací fail-closed payload `comments: false`, `terms: false` a tentýž limit.
 
 `is_texy` je `true`/`false` při předaném `post_id`, jinak `null`. `allowed_syntax` je surová mapa politiky; klíč `*` znamená „všechny vestavěné syntaxe kromě explicitně vypnutých“ (trusted profil). Vlastní syntaxe musí být v mapě výslovně (`true`), nestačí wildcard.
 
