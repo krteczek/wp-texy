@@ -31,6 +31,11 @@ use Texy\UrlPolicy;
  * `ping` is removed unconditionally, trusted included: it makes the
  * browser report clicks to an arbitrary address, which has no place in
  * post content.
+ *
+ * `srcset` is checked candidate by candidate: Texy hands the whole value
+ * to the URL policy, which only sees the scheme at the start, so a
+ * forbidden scheme as a later candidate would pass. One forbidden
+ * candidate removes the whole attribute.
  */
 final class HtmlAttributePolicyPass
 {
@@ -114,6 +119,14 @@ final class HtmlAttributePolicyPass
                 continue;
             }
 
+            if ($name === 'srcset') {
+                if (!is_string($value) || !$this->srcsetAllowed($value)) {
+                    unset($attributes[$rawName]);
+                }
+
+                continue;
+            }
+
             if (isset(self::URL_ATTRIBUTES[$name])) {
                 if (!is_string($value)) {
                     unset($attributes[$rawName]);
@@ -129,6 +142,54 @@ final class HtmlAttributePolicyPass
                 }
             }
         }
+    }
+
+    /**
+     * Every candidate URL of a srcset must pass the image URL policy.
+     *
+     * Candidates are parsed the WHATWG way: a URL runs to the next
+     * whitespace (so a data URI keeps its comma), trailing commas end a
+     * candidate without descriptors, otherwise descriptors run to the
+     * next comma. Splitting on commas would tear data URIs apart.
+     */
+    private function srcsetAllowed(string $value): bool
+    {
+        $length = strlen($value);
+        $pos = 0;
+        $found = false;
+
+        while ($pos < $length) {
+            while ($pos < $length && (ctype_space($value[$pos]) || $value[$pos] === ',')) {
+                $pos++;
+            }
+
+            if ($pos >= $length) {
+                break;
+            }
+
+            $start = $pos;
+
+            while ($pos < $length && !ctype_space($value[$pos])) {
+                $pos++;
+            }
+
+            $url = rtrim(substr($value, $start, $pos - $start), ',');
+
+            if ($url === substr($value, $start, $pos - $start)) {
+                // Descriptors follow; they run to the next comma.
+                while ($pos < $length && $value[$pos] !== ',') {
+                    $pos++;
+                }
+            }
+
+            if ($url === '' || !$this->urlPolicy->isImageAllowed($url)) {
+                return false;
+            }
+
+            $found = true;
+        }
+
+        return $found;
     }
 
     /**

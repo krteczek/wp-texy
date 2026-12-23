@@ -149,6 +149,36 @@ final class RenderTest extends TestCase
     }
 
     #[Test]
+    public function srcsetCandidatesAreCheckedIndividually(): void
+    {
+        \WpTexyStubs::$kses = [
+            'post' => ['img' => ['src' => true, 'srcset' => true]],
+        ];
+
+        // Zakázané schéma jako druhý kandidát: Texy předá UrlPolicy celou
+        // hodnotu a vidí jen relativní začátek. Celý atribut jde pryč.
+        foreach ([1, 2] as $authorId) {
+            $html = $this->render(
+                $authorId,
+                '<img src="/a.png" srcset="/small.png 1x, data:image/svg+xml;base64,PHN2Zz4= 2x">'
+                . '<img src="/a.png" srcset="/small.png 1x, javascript:alert(1) 2x">',
+            );
+            self::assertStringNotContainsString('srcset=', $html);
+            self::assertStringNotContainsString('data:', $html);
+            self::assertStringNotContainsString('javascript:', $html);
+        }
+
+        // Relativní a https kandidáti zůstávají, i bez deskriptoru.
+        $html = $this->render(
+            2,
+            '<img src="/a.png" srcset="https://example.com/b.png 2x, /small.png 1x">'
+            . '<img src="/a.png" srcset="/a.png, /b.png 2x">',
+        );
+        self::assertStringContainsString('srcset="https://example.com/b.png 2x, /small.png 1x"', $html);
+        self::assertStringContainsString('srcset="/a.png, /b.png 2x"', $html);
+    }
+
+    #[Test]
     public function policyPassFiltersRawClassAllowlist(): void
     {
         $policy = new Policy(

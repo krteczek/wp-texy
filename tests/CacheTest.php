@@ -123,6 +123,26 @@ final class CacheTest extends TestCase
     }
 
     #[Test]
+    public function recordCapAppliesToSerializedRecord(): void
+    {
+        // NeASCII HTML: limit 1 MiB platí pro uložený JSON záznam,
+        // ne jen pro součet délek HTML před serializací.
+        $html = str_repeat('ěščřžýáíé', 30000); // 540000 B v UTF-8
+        $first = $this->cache->fingerprint('a', $this->policy, 'cs', new RenderConfig());
+        $second = $this->cache->fingerprint('b', $this->policy, 'cs', new RenderConfig());
+
+        $this->cache->put(7, $first, $html);
+        $this->cache->put(7, $second, $html);
+
+        $record = \WpTexyStubs::$meta[7][Cache::HTML_META] ?? '';
+        self::assertIsString($record);
+        self::assertLessThanOrEqual(1048576, strlen($record));
+        // Nejnovější slot zůstává, starší vypadl kvůli limitu.
+        self::assertSame($html, $this->cache->get(7, $second));
+        self::assertNull($this->cache->get(7, $first));
+    }
+
+    #[Test]
     public function forgetRemovesStoredHtml(): void
     {
         $fingerprint = $this->cache->fingerprint('text', $this->policy, 'cs', new RenderConfig());

@@ -36,9 +36,11 @@ final class Cache
      * slots in a single record; 5: HtmlAttributePolicyPass enforces the
      * attribute and URL policy on raw HTML for every profile; 6: the pass
      * also removes `ping` for everyone and `on*`/`srcdoc` for non-trusted
-     * policies, so cached HTML from format 5 may still contain them).
+     * policies; 7: every `srcset` candidate is checked against the image
+     * URL policy, so cached HTML from format 6 may still contain a
+     * forbidden candidate).
      */
-    private const FORMAT = 6;
+    private const FORMAT = 7;
 
     /** How many segments of one post are kept (full content, pages, detail, excerpt). */
     private const MAX_ENTRIES = 6;
@@ -124,10 +126,25 @@ final class Cache
             unset($entries[array_key_first($entries)]);
         }
 
-        $record = json_encode(['e' => $entries]);
+        // The cap is on the stored record, not on the raw HTML: check the
+        // serialized size too and drop the oldest slots until it fits.
+        // Unescaped unicode keeps non-ASCII HTML from inflating several-fold.
+        do {
+            $record = json_encode(['e' => $entries], JSON_UNESCAPED_UNICODE);
 
-        // json_encode rejects invalid UTF-8; such HTML is not cached.
-        if ($record === false) {
+            // json_encode rejects invalid UTF-8; such HTML is not cached.
+            if ($record === false) {
+                return;
+            }
+
+            if (strlen($record) <= self::MAX_RECORD_BYTES) {
+                break;
+            }
+
+            unset($entries[array_key_first($entries)]);
+        } while ($entries !== []);
+
+        if ($entries === []) {
             return;
         }
 

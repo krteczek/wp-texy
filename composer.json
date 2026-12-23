@@ -5,6 +5,7 @@
     "license": "GPL-2.0-or-later",
     "require": {
         "php": ">=8.4",
+        "ext-mbstring": "*",
         "texy/texy": "^4.0"
     },
     "require-dev": {

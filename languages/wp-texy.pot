@@ -69,7 +69,7 @@ msgid "Process comments as Texy"
 msgstr ""
 
 #: src/Admin/SettingsPage.php:208
-msgid "Process category and tag descriptions as Texy"
+msgid "Process term descriptions as Texy (all taxonomies)"
 msgstr ""
 
 #: src/Admin/SettingsPage.php:211
@@ -154,4 +154,12 @@ msgstr ""
 
 #: src/Compat/Requirements.php:315
 msgid "The plugin cannot start."
+msgstr ""
+
+#: src/Compat/Requirements.php
+msgid "The plugin requires the PHP mbstring extension. Enable ext-mbstring on this server."
+msgstr ""
+
+#: src/Admin/SettingsPage.php
+msgid "Removing a post type does not unflag existing Texy posts: they keep rendering as Texy, but the block editor and KSES apply again when they are edited, which can damage the Texy source. Convert or delete such posts before removing their type."
 msgstr ""

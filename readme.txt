@@ -20,13 +20,13 @@ The plugin provides:
 * HTML and URL policies enforced by the Texy engine,
 * a per-post policy snapshot that can only narrow the author's current permissions (and, when the content changes, the permissions of the user saving it), so rendering does not silently change when the plugin or site policy changes and revoked rights apply immediately,
 * a fingerprint-based render cache with explicit invalidation,
-* Texy rendering for category/tag descriptions and RSS excerpts, with opt-in Texy rendering for comments (including escaped code blocks for visitors),
+* Texy rendering for term descriptions (all taxonomies) and RSS excerpts, with opt-in Texy rendering for comments (including escaped code blocks for visitors),
 * an admin settings page and WP-CLI commands for cache maintenance,
 * a small public API: `wp_texy_policy()`, `wp_texy_effective_policy()`, `wp_texy_render()` and `wp_texy_config()`.
 
 WP Texy! works without any editor plugin. Editor integrations are separate projects that consume its public API; WP Texy! does not know or depend on a specific editor.
 
-Requirements: WordPress 7.x, minimum 7.0, and PHP 8.4 or newer. WordPress 6.x and 8.x are not supported and are refused at startup; beta and RC builds of the 7.x series are accepted.
+Requirements: WordPress 7.x, minimum 7.0, PHP 8.4 or newer and the PHP mbstring extension (required by Texy; checked at startup). WordPress 6.x and 8.x are not supported and are refused at startup; beta and RC builds of the 7.x series are accepted.
 
 == Third-party software ==
 
@@ -42,8 +42,8 @@ WP Texy! bundles the Texy! text-to-HTML engine.
 == Installation ==
 
 1. Upload the `wp-texy` directory to `/wp-content/plugins/`, or install the release ZIP through *Plugins → Add New*.
-2. Activate the plugin through the *Plugins* screen. The site must run WordPress 7.x (at least 7.0) and PHP 8.4 or newer.
-3. Posts and pages, category/tag descriptions, typography and hyphenation are processed as Texy by default. Go to *Settings → WP Texy!* (or the *Settings* link on the *Plugins* screen) to change each of these separately, and to opt in to Texy comments.
+2. Activate the plugin through the *Plugins* screen. The site must run WordPress 7.x (at least 7.0), PHP 8.4 or newer and have the PHP mbstring extension enabled.
+3. Posts and pages, term descriptions, typography and hyphenation are processed as Texy by default. Go to *Settings → WP Texy!* (or the *Settings* link on the *Plugins* screen) to change each of these separately, and to opt in to Texy comments.
 4. Write content in the Texy! syntax. The plugin disables the block editor and TinyMCE for Texy post types, so the source stays intact.
 
 Release ZIPs already contain the production `vendor/` directory. When deploying from a source checkout, run `composer install --no-dev --optimize-autoloader` before packaging; the plugin requires PHP 8.4 or newer.
@@ -118,10 +118,14 @@ For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it
 == Changelog ==
 
 = Unreleased =
+* Fixed: startup now checks the PHP mbstring extension Texy requires (the release ZIP bundles `vendor/`, so Composer cannot check it on the target server); without it the plugin refuses to boot with an admin notice instead of rendering fallbacks.
+* Security: a programmatic save without a current user (cron, import) now narrows the policy snapshot as a guest saver, exactly as `wp_texy_effective_policy( $post_id, 0 )` reports; a trusted snapshot no longer survives a content change saved without a user.
+* Security: every `srcset` candidate is checked against the image URL policy; a forbidden scheme as a later candidate (`data:`, `javascript:`) removes the whole attribute. Cache format bumped to 7.
+* Fixed: the terms setting is labelled as term descriptions of all taxonomies, which is what it always processed; the cache record cap now applies to the serialized JSON record, and the settings page warns that removing a post type does not unflag existing Texy posts.
 * Added: `wp_texy_config()` also returns `comments`, `terms`, `excerpt_words` and `guest_source_limit`, so an editor integration can tell whether Texy comments are enabled and match its byte counter to the guest render cap without reading the plugin settings.
 * Added: `wp_texy_effective_policy( $post_id, $saver_id )` returns the intersection of the post policy and the saver's policy for editor previews, so a `wp_texy_policy` filter narrowing by `saver_id` applies in the preview exactly as on save.
 * Security: policy intersection now intersects URL schemes too, so an author saving or previewing a trusted post no longer keeps the trusted-only `ftp` scheme; a filter may genuinely narrow the scheme list, and an unparseable scheme pattern fails closed to no schemes.
-* Changed: after activation Texy runs for the site owner's own content by default — post types `post` and `page`, category/tag descriptions, typography and hyphenation; comments stay opt-in (off by default). Every feature can be switched separately in settings, and the Plugins screen links to the settings page.
+* Changed: after activation Texy runs for the site owner's own content by default — post types `post` and `page`, term descriptions, typography and hyphenation; comments stay opt-in (off by default). Every feature can be switched separately in settings, and the Plugins screen links to the settings page.
 * Changed: user-facing strings are English in the source with a bundled Czech translation (settings, meta box, WP-CLI, startup notices), so the plugin can be translated on WordPress.org; Czech remains available out of the box; code comments are English as well.
 * Added: the `guest` profile includes code blocks (`FencedCode`, `Delimited` + `DelimitedCode`, `DelimitedPre`), so visitors can post escaped PHP/JavaScript/HTML examples in comments once comments are enabled; raw HTML stays forbidden for guests. Profile definition version bumped to 4.
 * Security: the policy snapshot is narrowed by the user saving changed content as well as by the post author, so an editor without `unfiltered_html` cannot store a script in a trusted post and have it rendered with the author's rights; a narrower snapshot is preserved across cache rebuilds and saves that do not change the content.

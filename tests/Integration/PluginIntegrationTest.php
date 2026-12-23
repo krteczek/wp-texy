@@ -256,6 +256,36 @@ final class PluginIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function programmaticSaveWithoutUserNarrowsTrustedSnapshotToGuest(): void
+    {
+        // Autor je admin (trusted), snapshot trusted.
+        $postId = $this->createPost('Puvodni text.');
+        $previousUserId = get_current_user_id();
+
+        try {
+            wp_set_current_user(1);
+            Plugin::instance()->ensurePolicyOnSave($postId);
+            self::assertSame(Profiles::TRUSTED, PolicyStore::forPost($postId)?->id);
+
+            // Změna obsahu bez přihlášeného uživatele (cron, import):
+            // ukládající je guest, stejně jako hlásí effective policy.
+            wp_set_current_user(0);
+            self::assertSame(Profiles::GUEST, wp_texy_effective_policy($postId, 0)->id);
+
+            wp_update_post([
+                'ID' => $postId,
+                'post_content' => wp_slash('<script>alert(1)</script>'),
+            ]);
+        } finally {
+            wp_set_current_user($previousUserId);
+        }
+
+        self::assertSame(Profiles::GUEST, PolicyStore::forPost($postId)?->id);
+        $html = wp_texy_render('<script>alert(1)</script>', ['post_id' => $postId]);
+        self::assertStringNotContainsString('<script>', $html);
+    }
+
+    #[Test]
     public function emergencySanitizerStripsScriptFromTexyPost(): void
     {
         $postId = $this->createPost('<script>alert(1)</script><p>Text</p>');

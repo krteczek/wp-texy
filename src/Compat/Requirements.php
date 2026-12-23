@@ -33,6 +33,7 @@ final class Requirements
     public const TEXY_CLASS = 'Texy\\Texy';
 
     public const PROBLEM_PHP    = 'php';
+    public const PROBLEM_MBSTRING = 'mbstring';
     public const PROBLEM_WP     = 'wp';
     public const PROBLEM_VENDOR = 'vendor';
     public const PROBLEM_TEXY   = 'texy';
@@ -41,9 +42,10 @@ final class Requirements
      * Checks the environment and, if it is fine, loads vendor/autoload.php.
      *
      * @param string $pluginDir Plugin directory including the trailing slash.
+     * @param callable|null $extensionLoaded Test seam; defaults to extension_loaded().
      * @return string|null Code of the first problem found, or null.
      */
-    public static function check(string $pluginDir): ?string
+    public static function check(string $pluginDir, $extensionLoaded = null): ?string
     {
         if (version_compare(PHP_VERSION, self::MIN_PHP, '<')) {
             return self::PROBLEM_PHP;
@@ -58,6 +60,14 @@ final class Requirements
             || explode('.', $wpVersion, 2)[0] !== self::SUPPORTED_WP_MAJOR
         ) {
             return self::PROBLEM_WP;
+        }
+
+        // Texy requires ext-mbstring; the release ZIP bundles vendor/, so
+        // Composer never checks it on the target server.
+        $loaded = $extensionLoaded !== null ? $extensionLoaded : 'extension_loaded';
+
+        if (!$loaded('mbstring')) {
+            return self::PROBLEM_MBSTRING;
         }
 
         $autoload = $pluginDir . 'vendor/autoload.php';
@@ -307,6 +317,9 @@ final class Requirements
                     self::SUPPORTED_WP_MAJOR,
                     self::wordPressVersion()
                 );
+
+            case self::PROBLEM_MBSTRING:
+                return __('The plugin requires the PHP mbstring extension. Enable ext-mbstring on this server.', 'wp-texy');
 
             case self::PROBLEM_VENDOR:
                 return __('The vendor directory is missing. Run "composer install --no-dev" in the plugin directory or reinstall the plugin.', 'wp-texy');

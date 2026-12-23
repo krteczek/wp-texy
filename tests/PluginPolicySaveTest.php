@@ -168,6 +168,39 @@ final class PluginPolicySaveTest extends TestCase
     }
 
     #[Test]
+    public function programmaticSaveWithoutUserNarrowsTrustedSnapshotToGuest(): void
+    {
+        $post = $this->texyPost('Puvodni text.');
+
+        \WpTexyStubs::$currentUserId = self::TRUSTED_ID;
+        $this->plugin->ensurePolicyOnSave(10);
+        self::assertSame(Profiles::TRUSTED, $this->snapshotId());
+
+        // Změna obsahu bez přihlášeného uživatele: ukládající je guest,
+        // stejně jako to hlásí wp_texy_effective_policy(10, 0).
+        $post->post_content = '<script>alert(1)</script>';
+        \WpTexyStubs::$currentUserId = 0;
+
+        self::assertSame(Profiles::GUEST, \wp_texy_effective_policy(10, 0)->id);
+        $this->plugin->ensurePolicyOnSave(10);
+
+        self::assertSame(Profiles::GUEST, $this->snapshotId());
+        $html = \wp_texy_render($post->post_content, ['post_id' => 10]);
+        self::assertStringNotContainsString('<script>', $html);
+    }
+
+    #[Test]
+    public function programmaticFirstSaveOfTrustedPostStoresGuestSnapshot(): void
+    {
+        $this->texyPost('<script>alert(1)</script>');
+
+        \WpTexyStubs::$currentUserId = 0;
+        $this->plugin->ensurePolicyOnSave(10);
+
+        self::assertSame(Profiles::GUEST, $this->snapshotId());
+    }
+
+    #[Test]
     public function autosaveAndRevisionDoNotTouchSnapshot(): void
     {
         $this->texyPost('Text.');

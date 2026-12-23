@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Startup checks the PHP `mbstring` extension Texy requires (`Requirements::PROBLEM_MBSTRING`, declared in `composer.json` too); the release ZIP bundles `vendor/`, so Composer never checks it on the target server and the plugin previously booted only to render fallbacks.
+- The terms setting is labelled "term descriptions (all taxonomies)", which is what `term_description` always processed; the label and documentation no longer claim only categories and tags.
+- The cache record cap (1 MiB) now applies to the serialized JSON record (`JSON_UNESCAPED_UNICODE` plus a post-serialization size check dropping the oldest slots), not just to the raw HTML lengths before encoding.
+- The settings page warns that removing a post type does not unflag existing Texy posts: they keep rendering as Texy, but the block editor and KSES apply again on edit and can damage the source.
 - Archive excerpts are cached in their own fingerprint slot and render only the first 8 KiB of the source; guest comments and term descriptions longer than 16 KiB are no longer rendered on every request but printed escaped as text. A single pathological post or comment can no longer cost seconds of CPU per anonymous page view.
 - The error fallback strips hidden `/--comment` blocks (including nested and unclosed ones), so an author's non-public notes no longer leak when rendering fails, for example for a source over the length limit.
 - The emergency sanitizer now also covers `comment_text` and `term_description` when Texy comments/terms are enabled, escaping their HTML the way the guest profile would instead of printing raw HTML from a user with `unfiltered_html`.
@@ -62,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A programmatic save without a current user (cron, import) now narrows the policy snapshot as a guest saver, exactly as `wp_texy_effective_policy($post_id, 0)` reports; previously the saver policy was skipped for `saver_id = 0`, so a new trusted post got a trusted snapshot and a content change kept it.
+- Every `srcset` candidate is checked against the image URL policy in the render pass; Texy hands the whole value to the URL policy, which only sees the scheme at the start, so a forbidden scheme (`data:`, `javascript:`) as a later candidate passed. One forbidden candidate removes the whole attribute. Cache format bumped to 7.
 - Policy resolution for a post derives the author from the post only; a forged `author_id` is ignored.
 - Content that cannot be derived from the stored Texy source is now passed through `wp_kses_post()` instead of being emitted as raw stored HTML, closing the stored XSS path left by the intentional save-time KSES bypass.
 - WP Texy! no longer disables KSES for `excerpt_save_pre`, and `get_the_excerpt()` sanitizes explicit Texy excerpts before they reach WordPress embed, REST or templates, closing the stored XSS through the core embed output.

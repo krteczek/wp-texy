@@ -83,6 +83,22 @@ final class RequirementsTest extends TestCase
     }
 
     #[Test]
+    public function missingMbstringIsRejected(): void
+    {
+        $GLOBALS['wp_version'] = '7.2';
+
+        // Texy vyžaduje ext-mbstring a ZIP nese vendor, takže Composer
+        // na cílovém serveru nic nezkontroluje.
+        self::assertSame(
+            Requirements::PROBLEM_MBSTRING,
+            Requirements::check($this->pluginDir(), static fn (string $ext): bool => $ext !== 'mbstring'),
+        );
+        self::assertNull(
+            Requirements::check($this->pluginDir(), static fn (string $ext): bool => true),
+        );
+    }
+
+    #[Test]
     public function unknownWordPressVersionIsRejected(): void
     {
         unset($GLOBALS['wp_version']);

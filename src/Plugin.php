@@ -778,7 +778,7 @@ final class Plugin
     }
 
     /**
-     * Category and tag descriptions are public content too, hence the guest profile.
+     * Term descriptions of every taxonomy are public content too, hence the guest profile.
      */
     public function filterTermDescription(string $description, int $termId = 0, string $taxonomy = ''): string
     {
@@ -1233,19 +1233,21 @@ final class Plugin
         $contentChanged = $storedHash !== null && !hash_equals($storedHash, $contentHash);
         $saverId = function_exists('get_current_user_id') ? (int) get_current_user_id() : 0;
 
-        if ($fromSave && $saverId > 0 && ($stored === null || $contentChanged)) {
+        if ($fromSave && ($stored === null || $contentChanged)) {
             // A new post or a real content change: the narrower of the
             // author's rights and the rights of whoever is saving decides.
+            // No current user (programmatic save) is a guest saver, exactly
+            // as wp_texy_effective_policy($postId, 0) reports.
             $snapshot = $authorPolicy->intersect($this->saverPolicy($post, $saverId));
         } elseif ($stored !== null) {
-            // The content did not change (or a program saves without a user):
-            // the snapshot is kept, only trimmed to the author's current rights
+            // The content did not change: the snapshot is kept, only trimmed
+            // to the author's current rights
             // and the current definition of its profile. On the first save of
             // an older post without a fingerprint it is additionally narrowed
             // by the saver.
             $snapshot = _wp_texy_resolve_snapshot($stored, $authorPolicy);
 
-            if ($fromSave && $saverId > 0 && $storedHash === null) {
+            if ($fromSave && $storedHash === null) {
                 $snapshot = $snapshot->intersect($this->saverPolicy($post, $saverId));
             }
         } else {
