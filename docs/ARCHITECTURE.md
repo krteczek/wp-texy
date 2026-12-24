@@ -160,7 +160,7 @@ WP Texy! proto pro požadavek, který ukládá Texy zdroj:
 - ověří `post_ID` a `current_user_can('edit_post', $postID)`;
 - ověří, že jde o nakonfigurovaný Texy post typ;
 - ověří nonce vázaný na konkrétní příspěvek (`wp_texy_save_{ID}`);
-- teprve potom nahradí `wp_filter_post_kses` na `content_save_pre` vlastním callbackem, který KSES obchází jen pro ověřený `post_ID`; jiný příspěvek uložený později v témže požadavku dál prochází KSES.
+- KSES nechá běžet jako core a teprve ve filtru `wp_insert_post_data`, který zná identitu příspěvku, obnoví zdroj ověřeného příspěvku (`content_save_pre` identitu nezná, takže vypnutí KSES tam by platilo pro celý požadavek). Jiný příspěvek uložený v témže požadavku dál prochází KSES. Revize a autosave ověřeného příspěvku (typ `revision`, ověřené ID v `post_parent`) zdroj drží celý také, jinak by obnovení revize a náhled autosave přišly o HTML ukázky kódu; revize cizího rodiče bypass nedostane. Vedlejší účinek návrhu: ostatní filtry na `content_save_pre` běží pro ověřený příspěvek dvakrát (jednou v core, podruhé při obnovení zdroje bez KSES), takže filtr s vedlejšími účinky nad rámec transformace hodnoty uvidí uložení dvakrát.
 
 Excerpt se pod KSES vypínat nesmí: čte se přes `get_the_excerpt()` i pro WordPress embed, REST a témata. Explicitní excerpt Texy příspěvku se proto při čtení sanitizuje standardním post KSES; běžný `the_excerpt` ho potom vykreslí bezpečnou textovou formou.
 
@@ -168,7 +168,9 @@ KSES se nikdy nevypíná globálně ani pro jiné post typy. `post_content` se u
 
 Proto render rozlišuje ověřený obsah příspěvku od cizího řetězce. Obsah, který nelze přesně odvodit z uloženého zdroje, se do Texy nepředá a projde standardním post KSES (`wp_kses_post()`); nikdy se nevypíše jako surové HTML.
 
-Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chybějící rozšíření `mbstring`, které Texy vyžaduje a ZIP s vendor ho na serveru nemá kdo zkontrolovat, chybějící `vendor/`), zůstane při aktivním pluginu aspoň nouzový sanitizér z `Compat\Requirements`: obsah a excerpt příspěvků s `_wp_texy = 1` projdou `wp_kses_post()` místo výpisu surového zdroje a při zapnutých Texy komentářích/popisech termínů se jejich HTML escapuje stejně, jako by je escapoval guest profil. Deaktivaci pluginu ani ruční smazání jeho souborů plugin sám ošetřit nemůže (deaktivovaný kód se nespustí); obojí je bezpečnostní riziko, readme před ním varuje a `docs/deactivation-guard.md` obsahuje šablonu mu-pluginu, který správce před deaktivací nainstaluje ručně.
+Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chybějící rozšíření `mbstring`, které Texy vyžaduje a ZIP s vendor ho na serveru nemá kdo zkontrolovat, chybějící `vendor/`), zůstane při aktivním pluginu aspoň nouzový sanitizér z `Compat\Requirements`: obsah a excerpt příspěvků s `_wp_texy = 1` projdou `wp_kses_post()` místo výpisu surového zdroje a při zapnutých Texy komentářích/popisech termínů se jejich HTML escapuje stejně, jako by je escapoval guest profil. Deaktivaci pluginu ani ruční smazání jeho souborů plugin sám ošetřit nemůže (deaktivovaný kód se nespustí, takže ani deactivation hook s transientem nemá kdo vykreslit); obojí je bezpečnostní riziko, readme před ním varuje, na obrazovce Pluginy se správci s označenými příspěvky ukazuje varování s odkazem na návod a `docs/deactivation-guard.md` obsahuje šablonu mu-pluginu, který správce před deaktivací nainstaluje ručně.
+
+Cizí volání `the_content` bez `setup_postdata()`, které předá uložený zdroj Texy příspěvku, se pozná podle SHA-256 hashe zdroje v indexu `SourceHashIndex` (option `wp_texy_source_hashes`, mapa ID příspěvku → hashe zdroje a jeho ořezané podoby, bez autoloadu; udržuje se na `save_post` a `deleted_post`, při chybějící option se přestaví z DB). Porovnání kandidáta s `post_content` všech označených příspěvků bylo neindexované porovnání LONGTEXTu při každém cizím `the_content` s markupem.
 
 ### 6.3 Renderovací pipeline
 

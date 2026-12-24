@@ -119,6 +119,63 @@ final class PluginKsesTest extends TestCase
     }
 
     #[Test]
+    public function ksesBypassCoversRevisionAndAutosaveOfVerifiedPostOnly(): void
+    {
+        $this->post('post');
+        $_POST = [
+            '_wp_texy' => '1',
+            'wp_texy_nonce' => 'nonce',
+            'post_ID' => '10',
+            'post_type' => 'post',
+        ];
+
+        $this->plugin->maybeDisableKses();
+
+        $source = 'Kod <script>alert(1)</script>';
+        $data = [
+            'post_content' => 'Kod alert(1)',
+            'post_type' => 'revision',
+            'post_parent' => 10,
+        ];
+
+        // Revize/autosave ověřeného příspěvku (jiné ID, rodič v post_parent)
+        // drží zdroj celý.
+        $restored = $this->plugin->filterInsertPostData(
+            $data,
+            ['ID' => 0, 'post_type' => 'revision', 'post_parent' => 10],
+            ['post_content' => addslashes($source)],
+            false,
+        );
+        self::assertSame($source, $restored['post_content']);
+
+        // Revize cizího příspěvku bypass nedostane.
+        $foreign = $data;
+        $foreign['post_parent'] = 11;
+        self::assertSame(
+            $foreign,
+            $this->plugin->filterInsertPostData(
+                $foreign,
+                ['ID' => 0, 'post_type' => 'revision', 'post_parent' => 11],
+                ['post_content' => addslashes($source)],
+                false,
+            ),
+        );
+
+        // Běžný příspěvek s post_parent ověřeného ID také ne.
+        $child = $data;
+        $child['post_type'] = 'post';
+        self::assertSame(
+            $child,
+            $this->plugin->filterInsertPostData(
+                $child,
+                ['ID' => 12, 'post_type' => 'post', 'post_parent' => 10],
+                ['post_content' => addslashes($source)],
+                false,
+            ),
+        );
+    }
+
+    #[Test]
     public function invalidNonceDoesNotDisableKses(): void
     {
         $this->post('post');

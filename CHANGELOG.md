@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Revisions and autosaves of a verified Texy post keep the source whole again: core saves them through `wp_insert_post()` as a `revision` post with the verified post in `post_parent`, and the scoped KSES bypass now restores the source for that case too (a revision of any other parent still goes through KSES). Restoring a revision or previewing an autosave no longer loses HTML code samples for authors without `unfiltered_html`. Other `content_save_pre` filters run twice for the verified post as a consequence of the restore design; this is now documented.
+- The foreign `the_content` guard compares a SHA-256 hash against a maintained source-hash index (`wp_texy_source_hashes` option, post ID => source hashes, not autoloaded, rebuilt when missing) instead of comparing the candidate with every flagged post's `post_content` — an unindexed LONGTEXT comparison on every foreign `the_content` call carrying markup.
+- The Plugins screen warns administrators with flagged Texy posts before deactivation, linking `docs/deactivation-guard.md`; a notice after deactivation cannot work because the plugin's code no longer runs.
 - A snapshot disabling a custom syntax whose extension is no longer active no longer breaks rendering: unknown disabled syntaxes are skipped in `Policy::applyTo()` instead of throwing on every view (unknown enabled syntaxes still fail closed).
 - Policy intersection of two wildcard policies no longer disables a built-in syntax explicitly enabled on one side; custom syntaxes still require explicit grants from both.
 - `Policy::fromArray()` validates `allowedTags` attribute lists (bool or list of strings) and class/style lists; a malformed snapshot now reads as the strictest policy instead of passing through.
@@ -72,7 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - Stored Texy source passed through `the_content` without `setup_postdata()` (global post is not the Texy post) is sanitized when it exactly matches a flagged post's stored source, instead of leaving as raw HTML; genuinely foreign content stays untouched. Segments split by `<!--more-->`/`<!--nextpage-->` still need `setup_postdata()` to be identifiable.
-- The save-time KSES bypass is scoped to the verified post: `content_save_pre` is replaced by a callback that lets only that post through and filters everything else saved later in the same request as core would.
+- The save-time KSES bypass is scoped to the verified post: KSES runs as core intends and `wp_insert_post_data`, which knows the post identity, restores only the verified post's source (including its revisions and autosaves); everything else saved in the same request keeps core KSES filtering.
 - Deactivation remains a documented security risk; `docs/deactivation-guard.md` ships a must-use plugin template the site owner installs manually before deactivating, since a deactivated plugin cannot protect its own stored source.
 - A programmatic save without a current user (cron, import) now narrows the policy snapshot as a guest saver, exactly as `wp_texy_effective_policy($post_id, 0)` reports; previously the saver policy was skipped for `saver_id = 0`, so a new trusted post got a trusted snapshot and a content change kept it.
 - Every `srcset` candidate is checked against the image URL policy in the render pass; Texy hands the whole value to the URL policy, which only sees the scheme at the start, so a forbidden scheme (`data:`, `javascript:`) as a later candidate passed. One forbidden candidate removes the whole attribute. Cache format bumped to 7.

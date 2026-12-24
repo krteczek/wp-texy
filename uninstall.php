@@ -24,6 +24,7 @@ $cleanup = static function (): void {
     delete_option('wp_texy_settings');
     delete_option('wp_texy_cache_epoch');
     delete_option('wp_texy_version');
+    delete_option('wp_texy_source_hashes');
 
     // Rendered HTML cache only. `_wp_texy`, `_wp_texy_policy` and
     // `_wp_texy_policy_hash` stay on purpose (see the file header).

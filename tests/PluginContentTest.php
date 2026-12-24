@@ -133,15 +133,11 @@ final class PluginContentTest extends TestCase
         \WpTexyStubs::$post = $post;
 
         $source = "**Uvod**\n\n<script>alert(2)</script>";
-        \wpdb::$result = '10';
-        $GLOBALS['wpdb'] = new \wpdb();
+        \WpTexyStubs::$options[\WpTexy\SourceHashIndex::OPTION] = [
+            10 => [hash('sha256', $source)],
+        ];
 
-        try {
-            $filtered = $this->plugin->filterContent($source);
-        } finally {
-            unset($GLOBALS['wpdb']);
-            \wpdb::$result = null;
-        }
+        $filtered = $this->plugin->filterContent($source);
 
         self::assertStringNotContainsString('<script>', $filtered);
         self::assertStringContainsString('Uvod', $filtered);

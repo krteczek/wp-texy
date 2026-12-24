@@ -163,3 +163,7 @@ msgstr ""
 #: src/Admin/SettingsPage.php
 msgid "Removing a post type does not unflag existing Texy posts: they keep rendering as Texy, but the block editor and KSES apply again when they are edited, which can damage the Texy source. Convert or delete such posts before removing their type."
 msgstr ""
+
+#: src/Plugin.php
+msgid "WP Texy! posts store Texy source that may contain HTML saved bypassing KSES. Before deactivating WP Texy!, convert or sanitize those posts, or install the must-use guard described in %s; otherwise WordPress will print the source as raw HTML."
+msgstr ""

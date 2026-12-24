@@ -51,6 +51,8 @@ final class Plugin
 
     private Cache $cache;
 
+    private SourceHashIndex $sourceHashes;
+
     /** @var array<int, list<string>> Pages after the content_pagination filter, per post. */
     private array $paginationSnapshots = [];
 
@@ -76,13 +78,11 @@ final class Plugin
     /** Post ID whose save request verified the Texy nonce (KSES bypass scope). */
     private int $ksesBypassPostId = 0;
 
-    /** @var array<string, bool> Exact foreign-source lookup results, per request. */
-    private array $foreignSourceLookup = [];
-
     private function __construct()
     {
         $this->settings = new Settings();
         $this->cache = new Cache();
+        $this->sourceHashes = new SourceHashIndex();
     }
 
     public static function boot(): void
@@ -137,6 +137,10 @@ final class Plugin
         add_action('add_meta_boxes', [$this, 'addMetaBox']);
         add_action('save_post', [$this, 'saveMetaBox'], 10, 3);
         add_action('save_post', [$this, 'ensurePolicyOnSave'], 20);
+        // After the metabox (flag) and policy handling: keeps the source
+        // hash index in line with content changes and unflagging.
+        add_action('save_post', [$this, 'syncSourceHashIndex'], 30);
+        add_action('deleted_post', [$this, 'forgetSourceHashIndex']);
         add_filter('rest_pre_dispatch', [$this, 'restDisableTypography'], 10, 3);
         // Captures the actual result of WordPress transformations so the
         // origin check does not have to re-run foreign filters.
@@ -145,6 +149,7 @@ final class Plugin
 
         if (is_admin()) {
             (new SettingsPage($this, $this->settings, $this->cache))->register();
+            add_action('admin_notices', [$this, 'deactivationWarningNotice']);
         }
 
         if (defined('WP_CLI') && WP_CLI) {
@@ -701,30 +706,83 @@ final class Plugin
             return false;
         }
 
-        $key = hash('sha256', $content);
+        // Hash comparison against the maintained index; comparing the
+        // candidate with every flagged post's post_content was an
+        // unindexed LONGTEXT scan on every foreign the_content call.
+        return $this->sourceHashes->contains($content);
+    }
 
-        if (isset($this->foreignSourceLookup[$key])) {
-            return $this->foreignSourceLookup[$key];
+    public function syncSourceHashIndex(int $postId): void
+    {
+        try {
+            $this->sourceHashes->sync($postId);
+        } catch (Throwable $error) {
+            // Saving a post must not fail because of the index; a missing
+            // entry only narrows the foreign-source guard until the next
+            // save or rebuild.
+            $this->logRenderError($error);
+        }
+    }
+
+    public function forgetSourceHashIndex(int $postId): void
+    {
+        try {
+            $this->sourceHashes->forget($postId);
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+        }
+    }
+
+    /**
+     * Warns on the Plugins screen — the last place the admin sees before
+     * deactivating. A notice after deactivation cannot work: the plugin's
+     * code no longer runs, so a deactivation hook plus transient would
+     * never be rendered. The warning therefore shows while the plugin is
+     * still active, only where deactivation happens, and only when
+     * flagged posts actually exist.
+     */
+    public function deactivationWarningNotice(): void
+    {
+        if (!current_user_can('activate_plugins')) {
+            return;
         }
 
-        $found = false;
-        $wpdb = $GLOBALS['wpdb'] ?? null;
+        $screen = function_exists('get_current_screen') ? get_current_screen() : null;
 
-        if ($wpdb instanceof \wpdb) {
-            $sql = $wpdb->prepare(
-                "SELECT p.ID FROM {$wpdb->posts} p"
-                . " INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID"
-                . ' AND m.meta_key = %s AND m.meta_value = %s'
-                . ' WHERE p.post_content = %s OR p.post_content = %s LIMIT 1',
-                PostMeta::FLAG,
-                '1',
-                $content,
-                trim($content),
-            );
-            $found = $wpdb->get_var($sql) !== null;
+        if (!is_object($screen) || !isset($screen->id)
+            || !in_array($screen->id, ['plugins', 'plugins-network'], true)
+        ) {
+            return;
         }
 
-        return $this->foreignSourceLookup[$key] = $found;
+        $flagged = get_posts([
+            'post_type' => 'any',
+            'post_status' => 'any',
+            'numberposts' => 1,
+            'fields' => 'ids',
+            'meta_key' => PostMeta::FLAG,
+            'meta_value' => '1',
+        ]);
+
+        if ($flagged === []) {
+            return;
+        }
+
+        $guide = sprintf(
+            '<a href="%s">docs/deactivation-guard.md</a>',
+            esc_url(plugins_url('docs/deactivation-guard.md', WP_TEXY_FILE)),
+        );
+
+        printf(
+            '<div class="notice notice-warning"><p>%s</p></div>',
+            sprintf(
+                esc_html__(
+                    'WP Texy! posts store Texy source that may contain HTML saved bypassing KSES. Before deactivating WP Texy!, convert or sanitize those posts, or install the must-use guard described in %s; otherwise WordPress will print the source as raw HTML.',
+                    'wp-texy',
+                ),
+                $guide,
+            ),
+        );
     }
 
     private function isPreview(): bool
@@ -1151,6 +1209,13 @@ final class Plugin
      * Restore the Texy source of the verified post after KSES ran on it.
      * Any other post saved in the same request keeps core KSES filtering.
      *
+     * Core saves revisions and autosaves of the verified post through
+     * wp_insert_post() as a `revision` post with its own ID and the
+     * verified post in post_parent; those must keep the source whole too,
+     * or restoring a revision (or previewing an autosave) loses the HTML
+     * code samples KSES stripped. A revision of any other parent does not
+     * qualify, so the bypass stays bound to the verified post.
+     *
      * @param array<string, mixed> $data
      * @param array<string, mixed> $postarr
      * @param array<string, mixed> $unsanitizedPostarr
@@ -1163,10 +1228,15 @@ final class Plugin
         bool $update = false,
     ): array {
         $postId = isset($postarr['ID']) && is_numeric($postarr['ID']) ? (int) $postarr['ID'] : 0;
+        $isVerifiedPost = $postId > 0 && $postId === $this->ksesBypassPostId;
+        $isVerifiedRevision = ($data['post_type'] ?? null) === 'revision'
+            && isset($data['post_parent'])
+            && is_numeric($data['post_parent'])
+            && (int) $data['post_parent'] === $this->ksesBypassPostId
+            && $this->ksesBypassPostId > 0;
 
         if (
-            $postId <= 0
-            || $postId !== $this->ksesBypassPostId
+            (!$isVerifiedPost && !$isVerifiedRevision)
             || !isset($unsanitizedPostarr['post_content'])
             || !is_string($unsanitizedPostarr['post_content'])
         ) {
@@ -1175,7 +1245,10 @@ final class Plugin
 
         // wp_insert_post() input is slashed and $data is unslashed. Re-run
         // content_save_pre without KSES so other plugins' filters still
-        // apply to the source exactly as they did before.
+        // apply to the source exactly as they did before. Note this runs
+        // those filters a second time for the verified post (core already
+        // ran them before wp_insert_post_data); a filter with side effects
+        // beyond transforming the value will see the save twice.
         $content = wp_unslash($unsanitizedPostarr['post_content']);
         $ksesPriority = has_filter('content_save_pre', 'wp_filter_post_kses');
 

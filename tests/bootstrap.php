@@ -15,6 +15,10 @@ if (!defined('ABSPATH')) {
     define('ABSPATH', dirname(__DIR__) . '/');
 }
 
+if (!defined('WP_TEXY_FILE')) {
+    define('WP_TEXY_FILE', dirname(__DIR__) . '/texy.php');
+}
+
 require __DIR__ . '/../vendor/autoload.php';
 
 if (!class_exists('WP_Post')) {
@@ -339,6 +343,9 @@ if (!class_exists('wpdb')) {
 
         public static mixed $result = null;
 
+        /** @var list<object> Řádky pro get_results() (přestavba indexu hashů). */
+        public static array $rows = [];
+
         /** @var list<string> */
         public static array $queries = [];
 
@@ -356,6 +363,14 @@ if (!class_exists('wpdb')) {
             self::$queries[] = $query;
 
             return self::$result;
+        }
+
+        /** @return list<object> */
+        public function get_results(string $query): array
+        {
+            self::$queries[] = $query;
+
+            return self::$rows;
         }
     }
 }
@@ -511,6 +526,26 @@ function get_posts(array $args = []): array
 function wp_json_encode(mixed $value, int $flags = 0, int $depth = 512): string|false
 {
     return json_encode($value, $flags, $depth);
+}
+
+function __(string $text, string $domain = 'default'): string
+{
+    return $text;
+}
+
+function esc_html__(string $text, string $domain = 'default'): string
+{
+    return htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+}
+
+function esc_url(string $url): string
+{
+    return $url;
+}
+
+function plugins_url(string $path = '', string $plugin = ''): string
+{
+    return 'https://example.test/wp-content/plugins/wp-texy/' . ltrim($path, '/');
 }
 
 function wp_slash(mixed $value): mixed

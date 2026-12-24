@@ -118,6 +118,8 @@ For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it
 == Changelog ==
 
 = Unreleased =
+* Fixed: revisions and autosaves of a verified Texy post keep the source whole (the scoped KSES bypass also covers the `revision` post core saves for the verified parent), so restoring a revision or previewing an autosave no longer loses HTML code samples.
+* Fixed: the foreign `the_content` guard compares source hashes from a maintained index instead of scanning every flagged post's content on each call; the Plugins screen warns before deactivation when flagged posts exist.
 * Security: stored Texy source passed through `the_content` without `setup_postdata()` is sanitized when it exactly matches a flagged post; the save-time KSES bypass now applies only to the verified post, not the whole request; uninstall keeps the `_wp_texy` flag and policy snapshot so flagged posts stay identifiable, and multisite uninstall cleans derived data on every site.
 * Fixed: a snapshot disabling a custom syntax of a deactivated extension no longer breaks rendering; wildcard policy intersection keeps built-in syntaxes enabled by either side; malformed snapshot attribute lists read as the strictest policy; previews no longer write the render cache.
 * Fixed: startup now checks the PHP mbstring extension Texy requires (the release ZIP bundles `vendor/`, so Composer cannot check it on the target server); without it the plugin refuses to boot with an admin notice instead of rendering fallbacks.

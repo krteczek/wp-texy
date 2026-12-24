@@ -32,10 +32,12 @@ final class UninstallTest extends TestCase
     public function uninstallKeepsFlagAndSnapshot(): void
     {
         \WpTexyStubs::$options['wp_texy_settings'] = ['post_types' => ['post']];
+        \WpTexyStubs::$options['wp_texy_source_hashes'] = [10 => [str_repeat('a', 64)]];
 
         $this->runUninstall();
 
         self::assertArrayNotHasKey('wp_texy_settings', \WpTexyStubs::$options);
+        self::assertArrayNotHasKey('wp_texy_source_hashes', \WpTexyStubs::$options);
         self::assertContains('_wp_texy_html', \WpTexyStubs::$deletedMetaKeys);
         // Příznak a snapshot jsou jediný záznam, které příspěvky nesou
         // zdroj obcházející KSES; smazat je by znemožnilo poznat je.

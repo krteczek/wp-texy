@@ -258,6 +258,15 @@ class wpdb
     {
         return null;
     }
+
+    /**
+     * @phpstan-impure
+     * @return list<object>|null
+     */
+    public function get_results(string $query): ?array
+    {
+        return null;
+    }
 }
 
 function is_home(): bool
@@ -383,6 +392,11 @@ function wp_die(string $message = '', string $title = '', array|string|int $args
 }
 
 function esc_url(string $url): string
+{
+    return '';
+}
+
+function plugins_url(string $path = '', string $plugin = ''): string
 {
     return '';
 }

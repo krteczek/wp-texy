@@ -135,6 +135,47 @@ final class ContentPipelineIntegrationTest extends TestCase
     }
 
     /**
+     * Nasimuluje požadavek uložení Texy příspěvku autorem bez unfiltered_html:
+     * aktuální uživatel, KSES filtry podle jeho práv, nonce v $_POST a
+     * registrace KSES bypassu pluginem, jako při init v adminu.
+     *
+     * @return array{0: int, 1: array<string, mixed>} Původní uživatel a $_POST pro endTexySaveRequest().
+     */
+    private function beginTexySaveRequest(int $authorId, \WP_Post $post): array
+    {
+        $oldUser = get_current_user_id();
+        $oldPost = $_POST;
+
+        self::assertFalse(user_can($authorId, 'unfiltered_html'));
+        self::assertTrue(user_can($authorId, 'edit_post', $post->ID));
+
+        wp_set_current_user($authorId);
+        kses_init();
+        $_POST = [
+            '_wp_texy' => '1',
+            'post_ID' => (string) $post->ID,
+            'wp_texy_nonce' => wp_create_nonce('wp_texy_save_' . $post->ID),
+        ];
+
+        Plugin::instance()->maybeDisableKses();
+
+        return [$oldUser, $oldPost];
+    }
+
+    /**
+     * @param array{0: int, 1: array<string, mixed>} $saved
+     */
+    private function endTexySaveRequest(array $saved): void
+    {
+        [ $oldUser, $oldPost ] = $saved;
+
+        $_POST = $oldPost;
+        wp_set_current_user($oldUser);
+        remove_filter('wp_insert_post_data', [Plugin::instance(), 'filterInsertPostData'], 10);
+        kses_init();
+    }
+
+    /**
      * Spustí callback v dotazu, jako by se zobrazoval detail (nebo archiv).
      *
      * @param callable(): string $callback
@@ -476,6 +517,109 @@ final class ContentPipelineIntegrationTest extends TestCase
             wp_set_current_user($oldUser);
             remove_filter('wp_insert_post_data', [Plugin::instance(), 'filterInsertPostData'], 10);
             kses_init();
+        }
+    }
+
+    /**
+     * Regrese scoped KSES bypassu: revizi ukládá core přes wp_insert_post
+     * s jiným ID než rodičovský příspěvek, takže podmínka na shodu ID
+     * bypassu neprojde a zdroj projde KSES. Obnovení takové revize pak
+     * poškodí ukázky HTML kódu. Poslední revize se musí rovnat uloženému
+     * zdroji příspěvku.
+     */
+    #[Test]
+    public function latestRevisionKeepsTexySourceWithHtmlCodeSample(): void
+    {
+        $authorId = $this->createUntrustedAuthor();
+        $post = $this->createPost('Puvodni text', ['post_author' => $authorId]);
+        $source = "**Ukazka**\n\n/--code html\n<script>alert(1)</script>\n\\--";
+
+        $saved = $this->beginTexySaveRequest($authorId, $post);
+
+        try {
+            $result = wp_update_post([
+                'ID' => $post->ID,
+                'post_content' => wp_slash($source),
+            ], true);
+
+            self::assertNotInstanceOf(\WP_Error::class, $result);
+
+            $updated = get_post($post->ID);
+            self::assertInstanceOf(\WP_Post::class, $updated);
+            // Samotný příspěvek bypass drží, zdroj je uložený celý.
+            self::assertSame($source, $updated->post_content);
+
+            $revisions = wp_get_post_revisions($post->ID);
+            self::assertNotEmpty($revisions, 'Uložení mělo vytvořit revizi.');
+
+            $latest = reset($revisions);
+            self::assertInstanceOf(\WP_Post::class, $latest);
+            self::assertSame($updated->post_content, $latest->post_content);
+        } finally {
+            $this->endTexySaveRequest($saved);
+        }
+    }
+
+    /**
+     * Regrese scoped KSES bypassu: autosave ukládá core jako revizi
+     * s jiným ID než rodičovský příspěvek, takže zdroj projde KSES a
+     * náhled publikovaného příspěvku ukazuje ukázku kódu bez HTML.
+     */
+    #[Test]
+    public function autosavePreviewKeepsHtmlCodeSample(): void
+    {
+        global $wp_query;
+
+        $authorId = $this->createUntrustedAuthor();
+        $post = $this->createPost('Publikovany text', ['post_author' => $authorId]);
+        $source = "**Ukazka**\n\n/--code html\n<script>alert(1)</script>\n\\--";
+
+        $saved = $this->beginTexySaveRequest($authorId, $post);
+        $oldGet = $_GET;
+        $oldIsPreview = $wp_query->is_preview;
+
+        try {
+            require_once ABSPATH . 'wp-admin/includes/post.php';
+
+            // wp_create_post_autosave() čeká data ve tvaru $_POST formuláře.
+            $autosaveId = wp_create_post_autosave([
+                'post_ID' => $post->ID,
+                'post_type' => 'post',
+                'post_author' => $authorId,
+                'post_title' => $post->post_title,
+                'content' => wp_slash($source),
+                'excerpt' => '',
+            ]);
+
+            self::assertIsInt($autosaveId);
+            self::assertGreaterThan(0, $autosaveId);
+
+            $autosave = wp_get_post_autosave($post->ID, $authorId);
+            self::assertInstanceOf(\WP_Post::class, $autosave);
+            self::assertSame($source, $autosave->post_content);
+
+            // Náhled jako v core: the_preview nahradí obsah autosavem.
+            $_GET = [
+                'preview_id' => (string) $post->ID,
+                'preview_nonce' => wp_create_nonce('post_preview_' . $post->ID),
+            ];
+            $wp_query->is_preview = true;
+
+            $previewPost = apply_filters('the_preview', get_post($post->ID));
+            self::assertInstanceOf(\WP_Post::class, $previewPost);
+            self::assertSame($source, $previewPost->post_content);
+
+            $html = $this->inQuery(
+                $previewPost,
+                true,
+                static fn (): string => apply_filters('the_content', get_the_content()),
+            );
+
+            self::assertStringContainsString('&lt;script&gt;', $html);
+        } finally {
+            $_GET = $oldGet;
+            $wp_query->is_preview = $oldIsPreview;
+            $this->endTexySaveRequest($saved);
         }
     }
 
