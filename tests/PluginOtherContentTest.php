@@ -75,6 +75,96 @@ final class PluginOtherContentTest extends TestCase
         self::assertStringContainsString('nofollow', $html);
     }
 
+    private function pendingComment(int $id = 63): \stdClass
+    {
+        $comment = new \stdClass();
+        $comment->comment_ID = $id;
+        $comment->comment_approved = '0';
+
+        return $comment;
+    }
+
+    #[Test]
+    public function pendingCommentPreviewRestoresFormattingWithoutLinks(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];
+        $comment = $this->pendingComment();
+
+        $html = $this->plugin->filterComment("**ahoj**\n\n\"odkaz\":https://example.com/spam", $comment);
+
+        self::assertStringContainsString('<strong>ahoj</strong>', $html);
+        self::assertStringContainsString('href="https://example.com/spam"', $html);
+
+        // Klasické téma: Walker_Comment na prioritě 40 odstraní všechny značky.
+        $stripped = strip_tags($html);
+        $preview = $this->plugin->restorePendingComment($stripped, $comment);
+
+        self::assertStringContainsString('<strong>ahoj</strong>', $preview);
+        self::assertStringContainsString('odkaz', $preview);
+        // Neschválený komentář nesmí mít klikatelný odkaz.
+        self::assertStringNotContainsString('<a ', $preview);
+        self::assertStringNotContainsString('href=', $preview);
+    }
+
+    #[Test]
+    public function pendingCommentBlockRestoresFormattingWithoutLinks(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];
+        $comment = $this->pendingComment();
+
+        $html = $this->plugin->filterComment("**ahoj**\n\n\"odkaz\":https://example.com/spam", $comment);
+
+        // Blokové téma: blok odstraní značky až po comment_text řetězci
+        // a výsledek obalí poznámkou o moderaci.
+        $blockContent = '<div class="wp-block-comment-content">'
+            . '<p><em class="comment-awaiting-moderation">Your comment is awaiting moderation.</em></p>'
+            . strip_tags($html)
+            . '</div>';
+        $block = new \stdClass();
+        $block->context = ['commentId' => 63];
+
+        $preview = $this->plugin->filterPendingCommentBlock($blockContent, [], $block);
+
+        self::assertStringStartsWith('<div class="wp-block-comment-content">', $preview);
+        self::assertStringContainsString('comment-awaiting-moderation', $preview);
+        self::assertStringContainsString('<strong>ahoj</strong>', $preview);
+        self::assertStringNotContainsString('<a ', $preview);
+        self::assertStringNotContainsString('href=', $preview);
+        self::assertStringEndsWith('</div>', $preview);
+    }
+
+    #[Test]
+    public function pendingCommentPreviewIsUntouchedWhenPendingLinksAreShown(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];
+        \WpTexyStubs::$commenter = ['comment_author' => 'Tester'];
+        $comment = $this->pendingComment();
+
+        $html = $this->plugin->filterComment('**ahoj**', $comment);
+
+        // Se souhlasem s cookies core značky neodstraňuje; nic neobnovujeme.
+        self::assertSame($html, $this->plugin->restorePendingComment($html, $comment));
+
+        $block = new \stdClass();
+        $block->context = ['commentId' => 63];
+        $blockContent = '<div>' . $html . '</div>';
+
+        self::assertSame($blockContent, $this->plugin->filterPendingCommentBlock($blockContent, [], $block));
+    }
+
+    #[Test]
+    public function approvedCommentIsNotRestored(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];
+        $comment = $this->pendingComment();
+        $comment->comment_approved = '1';
+
+        $html = $this->plugin->filterComment('**ahoj**', $comment);
+        $stripped = strip_tags($html);
+
+        self::assertSame($stripped, $this->plugin->restorePendingComment($stripped, $comment));
+    }
+
     #[Test]
     public function makeClickableIsRemovedFromCommentsWhenEnabled(): void
     {

@@ -93,6 +93,9 @@ final class WpTexyStubs
 
     public static bool $isFeed = false;
 
+    /** @var array<string, string> Co vrací wp_get_current_commenter(). */
+    public static array $commenter = [];
+
     public static bool $isPreview = false;
 
     /** @var list<int>  Co vrací get_posts(). */
@@ -160,6 +163,7 @@ final class WpTexyStubs
         self::$isHome = false;
         self::$isSearch = false;
         self::$isFeed = false;
+        self::$commenter = [];
         self::$isPreview = false;
         self::$postIds = [];
         self::$nonceValid = true;
@@ -426,6 +430,12 @@ function delete_post_meta_by_key(string $key): bool
     WpTexyStubs::$deletedMetaKeys[] = $key;
 
     return true;
+}
+
+/** @return array<string, string> */
+function wp_get_current_commenter(): array
+{
+    return WpTexyStubs::$commenter;
 }
 
 function get_locale(): string

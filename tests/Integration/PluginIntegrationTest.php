@@ -395,6 +395,53 @@ final class PluginIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function pendingCommentPreviewKeepsFormattingWithoutLinks(): void
+    {
+        $postId = $this->createPost('Text');
+        $commentId = (int) wp_insert_comment([
+            'comment_post_ID' => $postId,
+            'comment_author' => 'Tester',
+            'comment_author_email' => 'tester@example.com',
+            'comment_content' => "**ahoj**\n\n\"odkaz\":https://example.com/spam",
+            'comment_approved' => 0,
+        ]);
+
+        $settingsFilter = static fn (): array => ['comments' => true];
+        add_filter('pre_option_wp_texy_settings', $settingsFilter);
+        Plugin::instance()->disableExtraTypographyFilters(true);
+        // Bez cookies komentujícího core odstraňuje značky z náhledu
+        // čekajícího komentáře; cookies v testu žádné nejsou.
+        $walker = new \Walker_Comment();
+        add_filter('comment_text', [$walker, 'filter_comment_text'], 40, 2);
+
+        try {
+            // Klasické téma: strip běží uvnitř comment_text řetězce.
+            ob_start();
+            comment_text($commentId);
+            $classicHtml = (string) ob_get_clean();
+
+            // Blokové téma: strip běží v bloku až po řetězci.
+            $parsed = parse_blocks('<!-- wp:comment-content /-->');
+            $blockHtml = (new \WP_Block($parsed[0], ['commentId' => $commentId]))->render();
+        } finally {
+            remove_filter('comment_text', [$walker, 'filter_comment_text'], 40);
+            remove_filter('pre_option_wp_texy_settings', $settingsFilter);
+            Plugin::instance()->restoreExtraTypographyFilters();
+            wp_delete_comment($commentId, true);
+        }
+
+        foreach ([$classicHtml, $blockHtml] as $html) {
+            self::assertStringContainsString('<strong>ahoj</strong>', $html);
+            self::assertStringContainsString('odkaz', $html);
+            self::assertStringNotContainsString('<a ', $html);
+            self::assertStringNotContainsString('href=', $html);
+            self::assertStringNotContainsString('**ahoj**', $html);
+        }
+
+        self::assertStringContainsString('comment-awaiting-moderation', $blockHtml);
+    }
+
+    #[Test]
     public function cacheIsNotUsedWhenCustomSyntaxHasNoFingerprint(): void
     {
         $localeFilter = static fn (): string => 'cs_CZ';

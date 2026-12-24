@@ -81,6 +81,23 @@ final class Plugin
     /** @var array<int, int> REST requests (object IDs) that disconnected the typography filters. */
     private array $restTypographyRequests = [];
 
+    /**
+     * Guest HTML rendered for pending comments in this request, by comment ID.
+     *
+     * Core strips every tag from a pending comment preview when the
+     * commenter did not consent to the comment cookies
+     * (`show_pending_links`): Walker_Comment does it in the `comment_text`
+     * chain at priority 40, the `core/comment-content` block after the
+     * chain. The strip exists to remove links from unapproved comments,
+     * but it also destroys the Texy formatting and shows the raw source
+     * glued into one paragraph. Keeping our own rendered HTML lets the
+     * preview restore the formatting with links unwrapped, without
+     * resurrecting markup other filters may have added after us.
+     *
+     * @var array<int, string>
+     */
+    private array $pendingCommentHtml = [];
+
     /** Post ID whose save request verified the Texy nonce. */
     private int $verifiedPostId = 0;
 
@@ -143,6 +160,13 @@ final class Plugin
         add_filter('get_the_excerpt', [$this, 'filterExcerptForRead'], 9, 2);
         // Priority 8: before make_clickable (9), which would otherwise rewrite the comment source.
         add_filter('comment_text', [$this, 'filterComment'], 8, 2);
+        // Priority 41: after Walker_Comment::filter_comment_text (40),
+        // which strips every tag from a pending comment preview in
+        // classic themes; restore the Texy formatting without links.
+        add_filter('comment_text', [$this, 'restorePendingComment'], 41, 2);
+        // The comment-content block strips the tags after the
+        // comment_text chain, so its output needs the same restore.
+        add_filter('render_block_core/comment-content', [$this, 'filterPendingCommentBlock'], 10, 3);
         add_filter('term_description', [$this, 'filterTermDescription'], 9, 3);
         add_filter('use_block_editor_for_post_type', [$this, 'disableBlockEditor'], 10, 2);
         add_filter('user_can_richedit', [$this, 'disableRichEdit']);
@@ -796,12 +820,169 @@ final class Plugin
                 return $commentText;
             }
 
-            return $this->renderGuestContent($commentText);
+            $html = $this->renderGuestContent($commentText);
         } catch (Throwable $error) {
             $this->logRenderError($error);
 
-            return Renderer::fallback($commentText);
+            $html = Renderer::fallback($commentText);
         }
+
+        $pendingId = $this->pendingCommentId($comment);
+
+        if ($pendingId !== null) {
+            $this->pendingCommentHtml[$pendingId] = $html;
+        }
+
+        return $html;
+    }
+
+    /**
+     * Restores Texy formatting core stripped from a pending comment.
+     *
+     * Runs after Walker_Comment::filter_comment_text() (priority 40) in
+     * classic themes. Only acts when the incoming text really was
+     * stripped (no tags left) and core would strip it again
+     * (`show_pending_links` off), and only ever returns our own guest
+     * HTML with links unwrapped: an unapproved comment must not gain a
+     * clickable spam link in its preview.
+     */
+    public function restorePendingComment(string $commentText, mixed $comment = null): string
+    {
+        try {
+            $html = $this->pendingCommentPreview($commentText, $this->pendingCommentId($comment));
+
+            return $html ?? $commentText;
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+
+            return $commentText;
+        }
+    }
+
+    /**
+     * Same restore for the `core/comment-content` block output.
+     *
+     * The block applies `comment_text`, then strips every tag from a
+     * pending comment when `show_pending_links` is off, and wraps the
+     * result with the moderation note in a div. Replace only the
+     * stripped comment body inside that wrapper; the note and the
+     * wrapper attributes stay exactly as core rendered them.
+     */
+    public function filterPendingCommentBlock(string $blockContent, mixed $parsedBlock = null, mixed $block = null): string
+    {
+        try {
+            if ($this->settings->get('comments') !== true || $this->showPendingLinks()) {
+                return $blockContent;
+            }
+
+            $commentId = $this->blockCommentId($block);
+
+            if ($commentId === null || !isset($this->pendingCommentHtml[$commentId])) {
+                return $blockContent;
+            }
+
+            $matched = preg_match(
+                '~^(<div\b[^>]*>)(<p><em class="comment-awaiting-moderation">.*?</em></p>)?(.*)(</div>)\s*$~s',
+                $blockContent,
+                $parts,
+            );
+
+            if ($matched !== 1 || $this->containsTags($parts[3])) {
+                return $blockContent;
+            }
+
+            return $parts[1] . $parts[2] . $this->unwrapLinks($this->pendingCommentHtml[$commentId]) . $parts[4];
+        } catch (Throwable $error) {
+            $this->logRenderError($error);
+
+            return $blockContent;
+        }
+    }
+
+    /**
+     * Our link-less guest HTML for a stripped pending comment, if any.
+     */
+    private function pendingCommentPreview(string $strippedText, ?int $commentId): ?string
+    {
+        if ($commentId === null || $this->settings->get('comments') !== true || $this->showPendingLinks()) {
+            return null;
+        }
+
+        if (!isset($this->pendingCommentHtml[$commentId]) || $this->containsTags($strippedText)) {
+            return null;
+        }
+
+        return $this->unwrapLinks($this->pendingCommentHtml[$commentId]);
+    }
+
+    /**
+     * ID of a comment awaiting moderation, null for anything else.
+     */
+    private function pendingCommentId(mixed $comment): ?int
+    {
+        if (!is_object($comment) || !isset($comment->comment_ID, $comment->comment_approved)) {
+            return null;
+        }
+
+        if ((string) $comment->comment_approved !== '0') {
+            return null;
+        }
+
+        $commentId = (int) $comment->comment_ID;
+
+        return $commentId > 0 ? $commentId : null;
+    }
+
+    /**
+     * Comment ID from a block instance's context, if present.
+     */
+    private function blockCommentId(mixed $block): ?int
+    {
+        if (!is_object($block) || !isset($block->context) || !is_array($block->context)) {
+            return null;
+        }
+
+        $commentId = (int) ($block->context['commentId'] ?? 0);
+
+        return $commentId > 0 ? $commentId : null;
+    }
+
+    /**
+     * Whether core keeps links in a pending comment preview.
+     *
+     * Mirrors core: links stay only when the commenter consented to the
+     * comment cookies. Without the core function, fail closed and treat
+     * links as hidden.
+     */
+    private function showPendingLinks(): bool
+    {
+        if (!function_exists('wp_get_current_commenter')) {
+            return false;
+        }
+
+        $commenter = wp_get_current_commenter();
+        $author = $commenter['comment_author'] ?? '';
+
+        return is_string($author) && $author !== '';
+    }
+
+    private function containsTags(string $text): bool
+    {
+        return preg_match('~<[a-z][^>]*>~i', $text) === 1;
+    }
+
+    /**
+     * Removes link markup, keeping the link text as plain text.
+     */
+    private function unwrapLinks(string $html): string
+    {
+        do {
+            $unwrapped = preg_replace('~<a\b[^>]*>(.*?)</a>~is', '$1', $html) ?? $html;
+            $changed = $unwrapped !== $html;
+            $html = $unwrapped;
+        } while ($changed);
+
+        return $html;
     }
 
     /**

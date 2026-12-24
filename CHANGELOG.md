@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A pending comment preview keeps its Texy formatting. Core strips every tag from an unapproved comment when the commenter did not consent to the comment cookies (`show_pending_links` off) — Walker_Comment in classic themes, the `core/comment-content` block in block themes — to remove links, which left the guest looking at the raw Texy source glued into one paragraph. The preview now restores the guest-profile HTML with links unwrapped to plain text, so formatting shows exactly as after approval while an unapproved comment still gains no clickable spam link.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

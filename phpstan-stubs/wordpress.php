@@ -440,6 +440,12 @@ function get_post_types(array $args = [], string $output = 'names'): array
     return [];
 }
 
+/** @return array<string, mixed> */
+function wp_get_current_commenter(): array
+{
+    return [];
+}
+
 class WP_Error
 {
 }
