@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use Texy\Nodes\TextNode;
 use Texy\Texy;
 use WpTexy\Policy;
+use WpTexy\PolicyStore;
 
 final class PolicyTest extends TestCase
 {
@@ -51,6 +52,24 @@ final class PolicyTest extends TestCase
         $this->expectExceptionMessage('neexistuje/xyz');
 
         $policy->applyTo(new Texy());
+    }
+
+    #[Test]
+    public function unknownDisabledSyntaxIsSkipped(): void
+    {
+        // Snapshot z doby, kdy rozšíření přidávalo vlastní syntaxi a politika
+        // ji zakazovala; po vypnutí rozšíření nesmí render padat.
+        $policy = new Policy(
+            'test',
+            ['phrase/strong' => true, 'rozsireni/vlastni' => false],
+            allowedTags: false,
+        );
+        $texy = new Texy();
+
+        $policy->applyTo($texy);
+
+        self::assertTrue($texy->allowedSyntax['phrase/strong']);
+        self::assertArrayNotHasKey('rozsireni/vlastni', $texy->allowedSyntax);
     }
 
     #[Test]
@@ -355,6 +374,28 @@ final class PolicyTest extends TestCase
     }
 
     #[Test]
+    public function intersectOfWildcardsKeepsBuiltinExplicitlyEnabledOnOneSide(): void
+    {
+        $explicit = new Policy('trusted', ['*' => true, 'table' => true], true, linkNoFollow: false);
+        $plain = new Policy('trusted', ['*' => true], true, linkNoFollow: false);
+
+        // Obě politiky table povolují (jedna explicitně, druhá wildcardem);
+        // průnik ji nesmí zakázat, v žádném pořadí.
+        self::assertTrue($explicit->intersect($plain)->syntaxEnabled('table'));
+        self::assertTrue($plain->intersect($explicit)->syntaxEnabled('table'));
+
+        $disabled = new Policy('trusted', ['*' => true, 'table' => false], true, linkNoFollow: false);
+        self::assertFalse($explicit->intersect($disabled)->syntaxEnabled('table'));
+        self::assertFalse($disabled->intersect($explicit)->syntaxEnabled('table'));
+
+        // Vlastní syntaxe dál vyžaduje explicitní povolení obou stran.
+        $custom = new Policy('trusted', ['*' => true, 'rozsireni/vlastni' => true], true, linkNoFollow: false);
+        self::assertFalse($custom->intersect($plain)->explicitlyEnabled('rozsireni/vlastni'));
+        self::assertFalse($plain->intersect($custom)->explicitlyEnabled('rozsireni/vlastni'));
+        self::assertTrue($custom->intersect($custom)->explicitlyEnabled('rozsireni/vlastni'));
+    }
+
+    #[Test]
     public function fingerprintIsStableRegardlessOfKeyOrder(): void
     {
         $first = new Policy(
@@ -413,5 +454,32 @@ final class PolicyTest extends TestCase
             'allowedSyntax' => ['phrase/strong' => 'ano'],
             'allowedTags' => false,
         ]);
+    }
+
+    #[Test]
+    public function contentHashDistinguishesContentExcerptBoundary(): void
+    {
+        // Posunutá hranice obsah/excerpt přes oddělovač nesmí dát stejný hash.
+        self::assertNotSame(
+            PolicyStore::contentHash("a\0b", 'c'),
+            PolicyStore::contentHash('a', "b\0c"),
+        );
+    }
+
+    #[Test]
+    public function fromArrayRejectsBrokenAllowedTagsAttributes(): void
+    {
+        foreach ([['a' => 'href'], ['img' => 5], ['a' => ['href', 5]], ['a' => ['x' => 'href']]] as $tags) {
+            try {
+                Policy::fromArray([
+                    'id' => 'author',
+                    'allowedSyntax' => [],
+                    'allowedTags' => $tags,
+                ]);
+                self::fail('Snapshot s rozbitými atributy nesmí projít: ' . json_encode($tags));
+            } catch (InvalidArgumentException) {
+                self::addToAssertionCount(1);
+            }
+        }
     }
 }

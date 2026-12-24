@@ -48,6 +48,9 @@ final class Cache
     /** Record size cap; larger HTML is simply not cached. */
     private const MAX_RECORD_BYTES = 1048576;
 
+    /** @var array<int, array<string, string>> Decoded records, per request. */
+    private array $decoded = [];
+
     public function fingerprint(
         string $source,
         Policy $policy,
@@ -152,6 +155,7 @@ final class Cache
         // update_post_meta() unslashes the value (update_metadata() calls
         // wp_unslash()), so without wp_slash() the record would lose backslashes.
         update_post_meta($postId, self::HTML_META, wp_slash($record));
+        $this->decoded[$postId] = $entries;
     }
 
     /**
@@ -174,6 +178,7 @@ final class Cache
             return;
         }
 
+        unset($this->decoded[$postId]);
         delete_post_meta($postId, self::HTML_META);
         delete_post_meta($postId, self::LEGACY_FINGERPRINT_META);
     }
@@ -242,16 +247,23 @@ final class Cache
             return [];
         }
 
+        // The record can approach 1 MiB; decoding it on every get()/put()
+        // of the same request (archive loops, cachePut verification) is
+        // wasted work. put()/forget() keep the memo in sync.
+        if (isset($this->decoded[$postId])) {
+            return $this->decoded[$postId];
+        }
+
         $stored = get_post_meta($postId, self::HTML_META, true);
 
         if (!is_string($stored) || $stored === '') {
-            return [];
+            return $this->decoded[$postId] = [];
         }
 
         $decoded = json_decode($stored, true);
 
         if (!is_array($decoded) || !is_array($decoded['e'] ?? null)) {
-            return [];
+            return $this->decoded[$postId] = [];
         }
 
         $entries = [];
@@ -262,6 +274,6 @@ final class Cache
             }
         }
 
-        return $entries;
+        return $this->decoded[$postId] = $entries;
     }
 }

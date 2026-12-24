@@ -160,7 +160,7 @@ WP Texy! proto pro požadavek, který ukládá Texy zdroj:
 - ověří `post_ID` a `current_user_can('edit_post', $postID)`;
 - ověří, že jde o nakonfigurovaný Texy post typ;
 - ověří nonce vázaný na konkrétní příspěvek (`wp_texy_save_{ID}`);
-- teprve potom odstraní `wp_filter_post_kses` z `content_save_pre`.
+- teprve potom nahradí `wp_filter_post_kses` na `content_save_pre` vlastním callbackem, který KSES obchází jen pro ověřený `post_ID`; jiný příspěvek uložený později v témže požadavku dál prochází KSES.
 
 Excerpt se pod KSES vypínat nesmí: čte se přes `get_the_excerpt()` i pro WordPress embed, REST a témata. Explicitní excerpt Texy příspěvku se proto při čtení sanitizuje standardním post KSES; běžný `the_excerpt` ho potom vykreslí bezpečnou textovou formou.
 
@@ -168,7 +168,7 @@ KSES se nikdy nevypíná globálně ani pro jiné post typy. `post_content` se u
 
 Proto render rozlišuje ověřený obsah příspěvku od cizího řetězce. Obsah, který nelze přesně odvodit z uloženého zdroje, se do Texy nepředá a projde standardním post KSES (`wp_kses_post()`); nikdy se nevypíše jako surové HTML.
 
-Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chybějící rozšíření `mbstring`, které Texy vyžaduje a ZIP s vendor ho na serveru nemá kdo zkontrolovat, chybějící `vendor/`), zůstane při aktivním pluginu aspoň nouzový sanitizér z `Compat\Requirements`: obsah a excerpt příspěvků s `_wp_texy = 1` projdou `wp_kses_post()` místo výpisu surového zdroje a při zapnutých Texy komentářích/popisech termínů se jejich HTML escapuje stejně, jako by je escapoval guest profil. Deaktivaci pluginu ani ruční smazání jeho souborů ošetřit nelze; obojí je bezpečnostní riziko a readme před ním varuje.
+Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chybějící rozšíření `mbstring`, které Texy vyžaduje a ZIP s vendor ho na serveru nemá kdo zkontrolovat, chybějící `vendor/`), zůstane při aktivním pluginu aspoň nouzový sanitizér z `Compat\Requirements`: obsah a excerpt příspěvků s `_wp_texy = 1` projdou `wp_kses_post()` místo výpisu surového zdroje a při zapnutých Texy komentářích/popisech termínů se jejich HTML escapuje stejně, jako by je escapoval guest profil. Deaktivaci pluginu ani ruční smazání jeho souborů plugin sám ošetřit nemůže (deaktivovaný kód se nespustí); obojí je bezpečnostní riziko, readme před ním varuje a `docs/deactivation-guard.md` obsahuje šablonu mu-pluginu, který správce před deaktivací nainstaluje ručně.
 
 ### 6.3 Renderovací pipeline
 
@@ -346,12 +346,14 @@ wp texy cache rebuild
 
 Při deaktivaci pluginu se žádná data nemažou.
 
-Při úplném odinstalování plugin maže jen vlastní identifikátory:
+Při úplném odinstalování plugin maže jen odvozená data:
 
 - options `wp_texy_settings`, `wp_texy_cache_epoch`, `wp_texy_version`;
-- post meta `_wp_texy`, `_wp_texy_policy`, `_wp_texy_policy_hash`, `_wp_texy_html`, `_wp_texy_html_fingerprint`.
+- post meta cache `_wp_texy_html`, `_wp_texy_html_fingerprint`.
 
-Na multisite `uninstall.php` projde všechny weby sítě jen při **network aktivaci**; při běžné aktivaci na jednom webu uklidí pouze aktuální web (`switch_to_blog()` se používá jen pro network případ).
+Příznak `_wp_texy`, snapshot `_wp_texy_policy` a jeho hash se **nemažou**: zdroj obcházel KSES, takže příznak je jediný záznam, které příspěvky je nebezpečné vypsat jako surové HTML. Po smazání by guard ani reinstalace nepoznaly, kterých příspěvků se ochrana týká.
+
+Na multisite `uninstall.php` projde všechny weby sítě vždy: smazání pluginu odstraní soubory pro celou síť a v době odinstalace už je plugin všude deaktivovaný, takže network aktivaci ověřit nelze. Weby, které plugin nikdy nepoužily, nemají co mazat.
 
 Obsah příspěvků se nesmí automaticky mazat ani převádět.
 

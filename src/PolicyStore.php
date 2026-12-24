@@ -112,7 +112,22 @@ final class PolicyStore
      */
     public static function contentHash(string $content, string $excerpt): string
     {
-        return hash('sha256', $content . "\0" . $excerpt);
+        // Hash each part separately: joining with a separator is ambiguous
+        // when the content itself contains the separator, so a shifted
+        // content/excerpt boundary could keep the same fingerprint.
+        return hash('sha256', hash('sha256', $content) . hash('sha256', $excerpt));
+    }
+
+    /**
+     * Does a stored fingerprint belong to this content? The pre-ambiguity
+     * format (separator-joined) is accepted as a match so an upgrade does
+     * not look like a content change and needlessly narrow snapshots on
+     * the next save; the caller then stores the new format.
+     */
+    public static function contentHashMatches(string $stored, string $content, string $excerpt): bool
+    {
+        return hash_equals($stored, self::contentHash($content, $excerpt))
+            || hash_equals($stored, hash('sha256', $content . "\0" . $excerpt));
     }
 
     public static function delete(int $postId): void

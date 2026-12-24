@@ -227,6 +227,39 @@ function is_archive(): bool
     return false;
 }
 
+function is_preview(): bool
+{
+    return false;
+}
+
+function wp_filter_post_kses(string $content): string
+{
+    return '';
+}
+
+class wpdb
+{
+    public string $posts = '';
+
+    public string $postmeta = '';
+
+    /**
+     * @phpstan-impure
+     */
+    public function prepare(string $query, mixed ...$args): string
+    {
+        return '';
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    public function get_var(string $query): mixed
+    {
+        return null;
+    }
+}
+
 function is_home(): bool
 {
     return false;

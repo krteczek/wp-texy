@@ -201,6 +201,26 @@ final class PluginPolicySaveTest extends TestCase
     }
 
     #[Test]
+    public function legacyContentHashDoesNotLookLikeContentChange(): void
+    {
+        $post = $this->texyPost('<script>alert(1)</script>');
+        PolicyStore::store(10, Profiles::forUser(self::TRUSTED_ID));
+        // Hash ve starém formátu (spojení přes \0) před opravou nejednoznačnosti.
+        PolicyStore::storeHash(10, hash('sha256', $post->post_content . "\0" . $post->post_excerpt));
+
+        // Cron publikování bez uživatele nesmí kvůli změně formátu hashe
+        // zúžit snapshot na guest; hash se přepíše do nového formátu.
+        \WpTexyStubs::$currentUserId = 0;
+        $this->plugin->ensurePolicyOnSave(10);
+
+        self::assertSame(Profiles::TRUSTED, $this->snapshotId());
+        self::assertSame(
+            PolicyStore::contentHash($post->post_content, $post->post_excerpt),
+            PolicyStore::hashForPost(10),
+        );
+    }
+
+    #[Test]
     public function autosaveAndRevisionDoNotTouchSnapshot(): void
     {
         $this->texyPost('Text.');

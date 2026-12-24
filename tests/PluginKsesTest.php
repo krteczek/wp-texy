@@ -79,6 +79,33 @@ final class PluginKsesTest extends TestCase
     }
 
     #[Test]
+    public function ksesBypassIsScopedToVerifiedPostOnly(): void
+    {
+        $this->post('post');
+        $_POST = [
+            '_wp_texy' => '1',
+            'wp_texy_nonce' => 'nonce',
+            'post_ID' => '10',
+            'post_type' => 'post',
+        ];
+
+        $this->plugin->maybeDisableKses();
+
+        $source = 'Kod <script>alert(1)</script>';
+        // Ověřený příspěvek projde beze změny, jiný příspěvek v témže
+        // požadavku dál prochází KSES.
+        self::assertSame($source, $this->plugin->filterContentSavePre($source, ['ID' => 10]));
+        self::assertStringNotContainsString(
+            '<script>',
+            $this->plugin->filterContentSavePre($source, ['ID' => 11]),
+        );
+        self::assertStringNotContainsString(
+            '<script>',
+            $this->plugin->filterContentSavePre($source, []),
+        );
+    }
+
+    #[Test]
     public function invalidNonceDoesNotDisableKses(): void
     {
         $this->post('post');

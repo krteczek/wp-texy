@@ -122,6 +122,45 @@ final class PluginContentTest extends TestCase
     }
 
     #[Test]
+    public function foreignTexySourceWithoutSetupPostdataIsSanitized(): void
+    {
+        // Globální příspěvek není Texy; jiný plugin předá uložený zdroj
+        // Texy příspěvku přímo do the_content bez setup_postdata().
+        $post = new \WP_Post();
+        $post->ID = 20;
+        $post->post_author = 1;
+        $post->post_content = 'Bezpecny obsah.';
+        \WpTexyStubs::$post = $post;
+
+        $source = "**Uvod**\n\n<script>alert(2)</script>";
+        \wpdb::$result = '10';
+        $GLOBALS['wpdb'] = new \wpdb();
+
+        try {
+            $filtered = $this->plugin->filterContent($source);
+        } finally {
+            unset($GLOBALS['wpdb']);
+            \wpdb::$result = null;
+        }
+
+        self::assertStringNotContainsString('<script>', $filtered);
+        self::assertStringContainsString('Uvod', $filtered);
+    }
+
+    #[Test]
+    public function previewRenderDoesNotWriteCache(): void
+    {
+        $post = $this->texyPost();
+        $post->post_content = '**Nahled** upraveneho obsahu.';
+        \WpTexyStubs::$isPreview = true;
+
+        $html = $this->plugin->filterContent($post->post_content);
+
+        self::assertStringContainsString('<strong>Nahled</strong>', $html);
+        self::assertSame('', \WpTexyStubs::$meta[10]['_wp_texy_html'] ?? '');
+    }
+
+    #[Test]
     public function shortForeignTextOccurringInPostIsNotRendered(): void
     {
         $post = $this->texyPost();

@@ -12,7 +12,9 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
 }
 
 /**
- * Multisite uninstall: site-only aktivace nesmí mazat data jiných webů.
+ * Uninstall: maže jen odvozená data, příznak a snapshot zůstávají;
+ * na multisite projde všechny weby (plugin už je při odinstalaci
+ * deaktivovaný, network aktivaci tedy nejde ověřit).
  */
 final class UninstallTest extends TestCase
 {
@@ -27,24 +29,26 @@ final class UninstallTest extends TestCase
     }
 
     #[Test]
-    public function siteOnlyUninstallCleansOnlyCurrentSite(): void
+    public function uninstallKeepsFlagAndSnapshot(): void
     {
-        \WpTexyStubs::$isMultisite = true;
-        \WpTexyStubs::$networkActive = false;
-        \WpTexyStubs::$siteIds = [1, 2];
         \WpTexyStubs::$options['wp_texy_settings'] = ['post_types' => ['post']];
 
         $this->runUninstall();
 
-        self::assertSame([], \WpTexyStubs::$switchedSites);
         self::assertArrayNotHasKey('wp_texy_settings', \WpTexyStubs::$options);
+        self::assertContains('_wp_texy_html', \WpTexyStubs::$deletedMetaKeys);
+        // Příznak a snapshot jsou jediný záznam, které příspěvky nesou
+        // zdroj obcházející KSES; smazat je by znemožnilo poznat je.
+        self::assertNotContains('_wp_texy', \WpTexyStubs::$deletedMetaKeys);
+        self::assertNotContains('_wp_texy_policy', \WpTexyStubs::$deletedMetaKeys);
+        self::assertNotContains('_wp_texy_policy_hash', \WpTexyStubs::$deletedMetaKeys);
     }
 
     #[Test]
-    public function networkUninstallCleansAllSites(): void
+    public function multisiteUninstallCleansAllSites(): void
     {
         \WpTexyStubs::$isMultisite = true;
-        \WpTexyStubs::$networkActive = true;
+        \WpTexyStubs::$networkActive = false;
         \WpTexyStubs::$siteIds = [1, 2];
         \WpTexyStubs::$options['wp_texy_settings'] = ['post_types' => ['post']];
 

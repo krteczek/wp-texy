@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A snapshot disabling a custom syntax whose extension is no longer active no longer breaks rendering: unknown disabled syntaxes are skipped in `Policy::applyTo()` instead of throwing on every view (unknown enabled syntaxes still fail closed).
+- Policy intersection of two wildcard policies no longer disables a built-in syntax explicitly enabled on one side; custom syntaxes still require explicit grants from both.
+- `Policy::fromArray()` validates `allowedTags` attribute lists (bool or list of strings) and class/style lists; a malformed snapshot now reads as the strictest policy instead of passing through.
+- Preview renders no longer write the render cache of the original post, so previewing unsaved content cannot evict published slots.
+- The content fingerprint hashes content and excerpt separately, so a shifted content/excerpt boundary containing the old separator cannot keep the same hash. A stored hash in the old format is still accepted as a match for unchanged content and rewritten in the new format on the next save, so the upgrade does not narrow snapshots.
+- Multisite uninstall cleans derived data on every site (by uninstall time the plugin is deactivated everywhere, so a network-activation check could never pass), and uninstall no longer deletes the `_wp_texy` flag or the policy snapshot — they are the only record of which posts carry KSES-bypassing source.
 - Startup checks the PHP `mbstring` extension Texy requires (`Requirements::PROBLEM_MBSTRING`, declared in `composer.json` too); the release ZIP bundles `vendor/`, so Composer never checks it on the target server and the plugin previously booted only to render fallbacks.
 - The terms setting is labelled "term descriptions (all taxonomies)", which is what `term_description` always processed; the label and documentation no longer claim only categories and tags.
 - The cache record cap (1 MiB) now applies to the serialized JSON record (`JSON_UNESCAPED_UNICODE` plus a post-serialization size check dropping the oldest slots), not just to the raw HTML lengths before encoding.
@@ -50,7 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Empty tag/class/style arrays in a narrowed policy are treated as restrictive `false` instead of being rejected.
 - Architecture documentation no longer calls the implemented `wp_texy_grants` filter planned.
 - Custom syntaxes without a fingerprint bypass the cache and purge stale cached HTML.
-- Multisite uninstall no longer deletes data from all sites when the plugin was active on only one site; only network activation cleans the whole network.
 - The `trusted` wildcard no longer enables custom syntaxes that are not explicitly granted; built-in syntaxes are unaffected.
 - A policy that narrows `p => true` to `p => ['class']` is accepted as a subset instead of being rejected.
 - The `wp_texy_policy` filter can no longer add a custom syntax through the trusted wildcard; custom syntaxes must be explicitly present in the base policy.
@@ -66,6 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Stored Texy source passed through `the_content` without `setup_postdata()` (global post is not the Texy post) is sanitized when it exactly matches a flagged post's stored source, instead of leaving as raw HTML; genuinely foreign content stays untouched. Segments split by `<!--more-->`/`<!--nextpage-->` still need `setup_postdata()` to be identifiable.
+- The save-time KSES bypass is scoped to the verified post: `content_save_pre` is replaced by a callback that lets only that post through and filters everything else saved later in the same request as core would.
+- Deactivation remains a documented security risk; `docs/deactivation-guard.md` ships a must-use plugin template the site owner installs manually before deactivating, since a deactivated plugin cannot protect its own stored source.
 - A programmatic save without a current user (cron, import) now narrows the policy snapshot as a guest saver, exactly as `wp_texy_effective_policy($post_id, 0)` reports; previously the saver policy was skipped for `saver_id = 0`, so a new trusted post got a trusted snapshot and a content change kept it.
 - Every `srcset` candidate is checked against the image URL policy in the render pass; Texy hands the whole value to the URL policy, which only sees the scheme at the start, so a forbidden scheme (`data:`, `javascript:`) as a later candidate passed. One forbidden candidate removes the whole attribute. Cache format bumped to 7.
 - Policy resolution for a post derives the author from the post only; a forged `author_id` is ignored.

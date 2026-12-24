@@ -73,6 +73,12 @@ final class Plugin
      */
     private bool $texyRendered = false;
 
+    /** Post ID whose save request verified the Texy nonce (KSES bypass scope). */
+    private int $ksesBypassPostId = 0;
+
+    /** @var array<string, bool> Exact foreign-source lookup results, per request. */
+    private array $foreignSourceLookup = [];
+
     private function __construct()
     {
         $this->settings = new Settings();
@@ -218,7 +224,15 @@ final class Plugin
         $post = get_post();
 
         if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
-            return $content;
+            // Another plugin may pass a Texy post's stored source through
+            // the_content without setup_postdata(), so the global post is
+            // not that post. The source bypassed KSES on save and must not
+            // leave as raw HTML. Only an exact match with a flagged post's
+            // stored source is sanitized; genuinely foreign content (widgets,
+            // blocks of a non-Texy post) stays untouched.
+            return $this->isFlaggedTexySource($content)
+                ? $this->sanitizeUnverifiedContent($content)
+                : $content;
         }
 
         // For a password-protected post WordPress sends the form to the
@@ -671,6 +685,54 @@ final class Plugin
     }
 
     /**
+     * Is $content exactly the stored source of some flagged Texy post?
+     *
+     * Used only when the global post is not a Texy post (foreign
+     * the_content call without setup_postdata()). Segments produced by
+     * <!--more-->/<!--nextpage--> splitting are not matched here — without
+     * the post identity they cannot be told apart from foreign HTML, so
+     * callers must setup_postdata() for those; the full stored source,
+     * which is what a related-posts plugin passes, is covered. Content
+     * without markup cannot carry raw HTML and skips the lookup.
+     */
+    private function isFlaggedTexySource(string $content): bool
+    {
+        if (!str_contains($content, '<')) {
+            return false;
+        }
+
+        $key = hash('sha256', $content);
+
+        if (isset($this->foreignSourceLookup[$key])) {
+            return $this->foreignSourceLookup[$key];
+        }
+
+        $found = false;
+        $wpdb = $GLOBALS['wpdb'] ?? null;
+
+        if ($wpdb instanceof \wpdb) {
+            $sql = $wpdb->prepare(
+                "SELECT p.ID FROM {$wpdb->posts} p"
+                . " INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID"
+                . ' AND m.meta_key = %s AND m.meta_value = %s'
+                . ' WHERE p.post_content = %s OR p.post_content = %s LIMIT 1',
+                PostMeta::FLAG,
+                '1',
+                $content,
+                trim($content),
+            );
+            $found = $wpdb->get_var($sql) !== null;
+        }
+
+        return $this->foreignSourceLookup[$key] = $found;
+    }
+
+    private function isPreview(): bool
+    {
+        return function_exists('is_preview') && is_preview();
+    }
+
+    /**
      * An explicit excerpt may also be a Texy source; it is converted to text.
      */
     public function filterExcerpt(string $excerpt): string
@@ -1069,11 +1131,39 @@ final class Plugin
      */
     public function maybeDisableKses(): void
     {
-        if (!$this->requestMarksTexy()) {
+        $postId = $this->requestMarksTexyPostId();
+
+        if ($postId <= 0) {
             return;
         }
 
+        $this->ksesBypassPostId = $postId;
+
+        // Replace the core KSES callback with a scoped one instead of
+        // removing it for the whole request: another post saved later in
+        // the same request must still go through KSES.
         remove_filter('content_save_pre', 'wp_filter_post_kses');
+        add_filter('content_save_pre', [$this, 'filterContentSavePre'], 10, 2);
+    }
+
+    /**
+     * content_save_pre replacement: only the post whose save request
+     * verified the Texy nonce bypasses KSES; everything else is filtered
+     * exactly as core would.
+     *
+     * @param array<string, mixed> $postarr
+     */
+    public function filterContentSavePre(string $content, array $postarr = []): string
+    {
+        $postId = isset($postarr['ID']) && is_numeric($postarr['ID']) ? (int) $postarr['ID'] : 0;
+
+        if ($postId > 0 && $postId === $this->ksesBypassPostId) {
+            return $content;
+        }
+
+        return function_exists('wp_filter_post_kses')
+            ? wp_filter_post_kses($content)
+            : $content;
     }
 
     public function addMetaBox(): void
@@ -1230,7 +1320,8 @@ final class Plugin
         $stored = PolicyStore::forPost($postId);
         $contentHash = PolicyStore::contentHash($post->post_content, $post->post_excerpt);
         $storedHash = PolicyStore::hashForPost($postId);
-        $contentChanged = $storedHash !== null && !hash_equals($storedHash, $contentHash);
+        $contentChanged = $storedHash !== null
+            && !PolicyStore::contentHashMatches($storedHash, $post->post_content, $post->post_excerpt);
         $saverId = function_exists('get_current_user_id') ? (int) get_current_user_id() : 0;
 
         if ($fromSave && ($stored === null || $contentChanged)) {
@@ -1483,6 +1574,12 @@ final class Plugin
      */
     private function cachePut(int $postId, string $fingerprint, string $html): bool
     {
+        // A preview renders unsaved content under the original post's ID;
+        // caching it would evict valid slots of the published post.
+        if ($this->isPreview()) {
+            return false;
+        }
+
         try {
             $this->cache->put($postId, $fingerprint, $html);
 
@@ -1557,10 +1654,13 @@ final class Plugin
         return wpautop($content);
     }
 
-    private function requestMarksTexy(): bool
+    /**
+     * Post ID of a save request that marks Texy and verifies the nonce, or 0.
+     */
+    private function requestMarksTexyPostId(): int
     {
         if (!isset($_POST['_wp_texy']) || $_POST['_wp_texy'] !== '1') {
-            return false;
+            return 0;
         }
 
         $postId = isset($_POST['post_ID']) && is_string($_POST['post_ID'])
@@ -1569,7 +1669,7 @@ final class Plugin
 
         // The nonce is bound to a specific post; without an ID it cannot be verified.
         if ($postId <= 0 || !current_user_can('edit_post', $postId)) {
-            return false;
+            return 0;
         }
 
         $post = get_post($postId);
@@ -1578,14 +1678,16 @@ final class Plugin
             !$post instanceof \WP_Post
             || !in_array($post->post_type, $this->texyPostTypes(), true)
         ) {
-            return false;
+            return 0;
         }
 
         $nonce = isset($_POST['wp_texy_nonce']) && is_string($_POST['wp_texy_nonce'])
             ? $_POST['wp_texy_nonce']
             : '';
 
-        return $nonce !== '' && wp_verify_nonce($nonce, 'wp_texy_save_' . $postId) !== false;
+        return $nonce !== '' && wp_verify_nonce($nonce, 'wp_texy_save_' . $postId) !== false
+            ? $postId
+            : 0;
     }
 
     private function isArchiveView(): bool

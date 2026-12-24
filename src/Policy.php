@@ -123,6 +123,15 @@ final class Policy
 
         foreach ($syntax as $name => $enabled) {
             if (!array_key_exists($name, $texy->allowedSyntax)) {
+                // A syntax the snapshot disables may belong to an extension
+                // that is no longer active; skipping it keeps the post
+                // rendering instead of failing every view with the escaped
+                // source. An unknown *enabled* syntax is still an error:
+                // what it would do cannot be proven safe.
+                if ($enabled === false) {
+                    continue;
+                }
+
                 throw new InvalidArgumentException(sprintf(
                     'Unknown Texy syntax "%s" in policy "%s".',
                     $name,
@@ -317,21 +326,24 @@ final class Policy
 
         if ($thisWildcard && $otherWildcard) {
             $syntax = ['*' => true];
+            $builtin = array_flip(self::builtinSyntaxes());
+            $names = array_unique(array_merge(
+                array_keys($this->allowedSyntax),
+                array_keys($other->allowedSyntax),
+            ));
 
-            foreach ([$this->allowedSyntax, $other->allowedSyntax] as $map) {
-                foreach ($map as $name => $enabled) {
-                    if ($name === '*') {
-                        continue;
-                    }
-
-                    if ($enabled === false) {
-                        $syntax[$name] = false;
-                    } elseif (!isset($syntax[$name])) {
-                        // A custom syntax passes only when both policies allow it.
-                        $syntax[$name] = $this->explicitlyEnabled($name)
-                            && $other->explicitlyEnabled($name);
-                    }
+            foreach ($names as $name) {
+                if ($name === '*') {
+                    continue;
                 }
+
+                // A built-in syntax is enabled by the wildcard itself, so an
+                // explicit `true` on one side must not be read as "the other
+                // side does not allow it". A custom syntax passes only when
+                // both policies explicitly allow it.
+                $syntax[$name] = isset($builtin[$name])
+                    ? $this->syntaxEnabled($name) && $other->syntaxEnabled($name)
+                    : $this->explicitlyEnabled($name) && $other->explicitlyEnabled($name);
             }
 
             return $syntax;
@@ -757,6 +769,28 @@ final class Policy
             throw new InvalidArgumentException('Policy has no valid allowedTags.');
         }
 
+        if (is_array($allowedTags)) {
+            foreach ($allowedTags as $tag => $attributes) {
+                if (!is_string($tag) || $tag === '') {
+                    throw new InvalidArgumentException('Policy allowedTags must be tag => attributes.');
+                }
+
+                if (is_bool($attributes)) {
+                    continue;
+                }
+
+                if (!is_array($attributes) || !array_is_list($attributes)) {
+                    throw new InvalidArgumentException('Policy allowedTags attributes must be bool or a list.');
+                }
+
+                foreach ($attributes as $attribute) {
+                    if (!is_string($attribute)) {
+                        throw new InvalidArgumentException('Policy allowedTags attributes must be strings.');
+                    }
+                }
+            }
+        }
+
         return new self(
             $id,
             $allowedSyntax,
@@ -773,6 +807,7 @@ final class Policy
 
     /**
      * @return bool|list<string>
+     * @throws InvalidArgumentException
      */
     private static function tagsValue(mixed $value): bool|array
     {
@@ -780,11 +815,17 @@ final class Policy
             return $value;
         }
 
-        if (!is_array($value)) {
-            return false;
+        if (!is_array($value) || !array_is_list($value)) {
+            throw new InvalidArgumentException('Policy class/style list must be bool or a list.');
         }
 
-        return array_values(array_filter($value, 'is_string'));
+        foreach ($value as $item) {
+            if (!is_string($item)) {
+                throw new InvalidArgumentException('Policy class/style list must contain strings.');
+            }
+        }
+
+        return $value;
     }
 
     private static function normalized(mixed $value): mixed

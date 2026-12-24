@@ -468,6 +468,7 @@ final class ContentPipelineIntegrationTest extends TestCase
         } finally {
             $_POST = $oldPost;
             wp_set_current_user($oldUser);
+            remove_filter('content_save_pre', [Plugin::instance(), 'filterContentSavePre'], 10);
             kses_init();
         }
     }

@@ -85,6 +85,8 @@ final class WpTexyStubs
 
     public static bool $isFeed = false;
 
+    public static bool $isPreview = false;
+
     /** @var list<int>  Co vrací get_posts(). */
     public static array $postIds = [];
 
@@ -150,6 +152,7 @@ final class WpTexyStubs
         self::$isHome = false;
         self::$isSearch = false;
         self::$isFeed = false;
+        self::$isPreview = false;
         self::$postIds = [];
         self::$nonceValid = true;
         self::$nonceActions = [];
@@ -319,6 +322,47 @@ function is_search(): bool
 function is_feed(string|array $feeds = ''): bool
 {
     return WpTexyStubs::$isFeed;
+}
+
+function is_preview(): bool
+{
+    return WpTexyStubs::$isPreview;
+}
+
+if (!class_exists('wpdb')) {
+    /** Minimální náhrada wpdb pro přesný lookup cizího Texy zdroje. */
+    class wpdb
+    {
+        public string $posts = 'wp_posts';
+
+        public string $postmeta = 'wp_postmeta';
+
+        public static mixed $result = null;
+
+        /** @var list<string> */
+        public static array $queries = [];
+
+        public function prepare(string $query, mixed ...$args): string
+        {
+            foreach ($args as $arg) {
+                $query = preg_replace('/%s/', "'" . str_replace("'", "''", (string) $arg) . "'", $query, 1) ?? $query;
+            }
+
+            return $query;
+        }
+
+        public function get_var(string $query): mixed
+        {
+            self::$queries[] = $query;
+
+            return self::$result;
+        }
+    }
+}
+
+function wp_filter_post_kses(string $content): string
+{
+    return wp_kses_post($content);
 }
 
 function is_admin(): bool

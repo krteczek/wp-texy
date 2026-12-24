@@ -56,7 +56,7 @@ WordPress 7.x only. The minimum supported version is WordPress 7.0; the plugin i
 
 = What happens if I deactivate the plugin? =
 
-Deactivation is a security risk: Texy source is stored as post content and may contain HTML that was saved bypassing KSES, so without the plugin WordPress would print it as raw HTML. Do not deactivate WP Texy! on a site with Texy posts unless the content has been converted or sanitized first. The same applies to deleting the plugin files manually.
+Deactivation is a security risk: Texy source is stored as post content and may contain HTML that was saved bypassing KSES, so without the plugin WordPress would print it as raw HTML. Do not deactivate WP Texy! on a site with Texy posts unless the content has been converted or sanitized first, or a must-use guard plugin sanitizes flagged posts while WP Texy! is inactive (a ready-made template ships in the source repository as `docs/deactivation-guard.md`; install it manually before deactivating). The same applies to deleting the plugin files manually. Uninstalling keeps the `_wp_texy` flag and the policy snapshot on purpose, so flagged posts stay identifiable; only settings and the rendered-HTML cache are deleted.
 
 = Does it work with Gutenberg? =
 
@@ -118,6 +118,8 @@ For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it
 == Changelog ==
 
 = Unreleased =
+* Security: stored Texy source passed through `the_content` without `setup_postdata()` is sanitized when it exactly matches a flagged post; the save-time KSES bypass now applies only to the verified post, not the whole request; uninstall keeps the `_wp_texy` flag and policy snapshot so flagged posts stay identifiable, and multisite uninstall cleans derived data on every site.
+* Fixed: a snapshot disabling a custom syntax of a deactivated extension no longer breaks rendering; wildcard policy intersection keeps built-in syntaxes enabled by either side; malformed snapshot attribute lists read as the strictest policy; previews no longer write the render cache.
 * Fixed: startup now checks the PHP mbstring extension Texy requires (the release ZIP bundles `vendor/`, so Composer cannot check it on the target server); without it the plugin refuses to boot with an admin notice instead of rendering fallbacks.
 * Security: a programmatic save without a current user (cron, import) now narrows the policy snapshot as a guest saver, exactly as `wp_texy_effective_policy( $post_id, 0 )` reports; a trusted snapshot no longer survives a content change saved without a user.
 * Security: every `srcset` candidate is checked against the image URL policy; a forbidden scheme as a later candidate (`data:`, `javascript:`) removes the whole attribute. Cache format bumped to 7.
