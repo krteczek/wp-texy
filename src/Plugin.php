@@ -830,7 +830,18 @@ final class Plugin
         $pendingId = $this->pendingCommentId($comment);
 
         if ($pendingId !== null) {
-            $this->pendingCommentHtml[$pendingId] = $html;
+            // The same pending comment can pass through this filter more
+            // than once in a request, and a later pass may receive text
+            // core already stripped of tags. Rendering that plain text
+            // again yields paragraphs without the Texy formatting, and
+            // storing it would overwrite the full guest HTML the preview
+            // restore depends on. Keep whichever render carries more
+            // markup; the first full render wins over a degraded one.
+            $stored = $this->pendingCommentHtml[$pendingId] ?? null;
+
+            if ($stored === null || substr_count($html, '<') > substr_count($stored, '<')) {
+                $this->pendingCommentHtml[$pendingId] = $html;
+            }
         }
 
         return $html;
@@ -841,7 +852,8 @@ final class Plugin
      *
      * Runs after Walker_Comment::filter_comment_text() (priority 40) in
      * classic themes. Only acts when the incoming text really was
-     * stripped (no tags left) and core would strip it again
+     * stripped (no formatting tags left, paragraphs aside) and core
+     * would strip it again
      * (`show_pending_links` off), and only ever returns our own guest
      * HTML with links unwrapped: an unapproved comment must not gain a
      * clickable spam link in its preview.
@@ -882,12 +894,15 @@ final class Plugin
             }
 
             $matched = preg_match(
-                '~^(<div\b[^>]*>)(<p><em class="comment-awaiting-moderation">.*?</em></p>)?(.*)(</div>)\s*$~s',
+                '~^\s*(<div\b[^>]*>)'
+                . '(<p><em class="comment-awaiting-moderation">.*?</em></p>'
+                . '|<p class="comment-awaiting-moderation">.*?</p>)?'
+                . '(.*)(</div>)\s*$~s',
                 $blockContent,
                 $parts,
             );
 
-            if ($matched !== 1 || $this->containsTags($parts[3])) {
+            if ($matched !== 1 || $this->containsFormattingTags($parts[3])) {
                 return $blockContent;
             }
 
@@ -908,7 +923,7 @@ final class Plugin
             return null;
         }
 
-        if (!isset($this->pendingCommentHtml[$commentId]) || $this->containsTags($strippedText)) {
+        if (!isset($this->pendingCommentHtml[$commentId]) || $this->containsFormattingTags($strippedText)) {
             return null;
         }
 
@@ -966,9 +981,21 @@ final class Plugin
         return is_string($author) && $author !== '';
     }
 
-    private function containsTags(string $text): bool
+    /**
+     * Whether the text carries formatting markup beyond paragraphs.
+     *
+     * After core strips a pending comment, `wpautop` may still run over
+     * the plain text (a theme or another filter re-adding it after the
+     * strip), leaving `<p>` and `<br>` tags behind. That output is just
+     * as stripped as tag-less text — bold, lists and code blocks are
+     * gone — so paragraph tags alone must not block the restore. Any
+     * other tag means real formatting survived and stays untouched.
+     */
+    private function containsFormattingTags(string $text): bool
     {
-        return preg_match('~<[a-z][^>]*>~i', $text) === 1;
+        $withoutParagraphs = preg_replace('~</?(?:p|br)\b[^>]*>~i', '', $text) ?? $text;
+
+        return preg_match('~<[a-z][^>]*>~i', $withoutParagraphs) === 1;
     }
 
     /**

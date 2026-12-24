@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A pending comment preview keeps its Texy formatting. Core strips every tag from an unapproved comment when the commenter did not consent to the comment cookies (`show_pending_links` off) — Walker_Comment in classic themes, the `core/comment-content` block in block themes — to remove links, which left the guest looking at the raw Texy source glued into one paragraph. The preview now restores the guest-profile HTML with links unwrapped to plain text, so formatting shows exactly as after approval while an unapproved comment still gains no clickable spam link.
+- A pending comment preview keeps its Texy formatting. Core strips every tag from an unapproved comment when the commenter did not consent to the comment cookies (`show_pending_links` off) — Walker_Comment in classic themes, the `core/comment-content` block in block themes — to remove links, which left the guest looking at the raw Texy source glued into one paragraph. The preview now restores the guest-profile HTML with links unwrapped to plain text, so formatting shows exactly as after approval while an unapproved comment still gains no clickable spam link. The restore also holds when `wpautop` runs over the stripped text and leaves paragraphs behind, and a second pass through the `comment_text` chain over already-stripped text cannot overwrite the stored full HTML with a degraded paragraph-only render.
 
 ## [0.2.0] - 2026-12-25
 

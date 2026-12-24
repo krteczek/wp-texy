@@ -134,6 +134,55 @@ final class PluginOtherContentTest extends TestCase
     }
 
     #[Test]
+    public function pendingCommentPreviewSurvivesWpautopAfterStripAndSecondPass(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];
+        $comment = $this->pendingComment(66);
+        $source = "**Tučný text** a \"odkaz\":https://example.com/spam\n\n"
+            . "- odrážka\n- druhá\n\n"
+            . "1) první\n2) druhá\n\n"
+            . "/--code php\necho \"Ahoj\";\n\\--";
+
+        $html = $this->plugin->filterComment($source, $comment);
+
+        self::assertStringContainsString('<strong>Tučný text</strong>', $html);
+        self::assertStringContainsString('<li>odrážka</li>', $html);
+        self::assertStringContainsString('<pre', $html);
+
+        // Živý Laragon scénář: core odstraní značky a wpautop nad holým
+        // textem nechá odstavce. Samotné <p> nesmí obnovu zablokovat.
+        $stripped = strip_tags($html);
+        $autop = '<p>' . str_replace("\n\n", "</p>\n<p>", trim($stripped)) . '</p>';
+        $preview = $this->plugin->restorePendingComment($autop, $comment);
+
+        self::assertStringContainsString('<strong>Tučný text</strong>', $preview);
+        self::assertStringContainsString('<li>odrážka</li>', $preview);
+        self::assertStringContainsString('<pre', $preview);
+        self::assertStringContainsString('echo', $preview);
+        self::assertStringNotContainsString('<a ', $preview);
+        self::assertStringNotContainsString('href=', $preview);
+
+        // Druhý průchod řetězcem nad už ořezaným textem nesmí uložené
+        // plné HTML přepsat degradovaným renderem bez formátování.
+        $this->plugin->filterComment($stripped, $comment);
+
+        $blockContent = "\n<div class=\"wp-block-comment-content\">"
+            . '<p><em class="comment-awaiting-moderation">Váš komentář čeká na schválení.</em></p>'
+            . $autop
+            . "</div>\n";
+        $block = new \stdClass();
+        $block->context = ['commentId' => 66];
+        $blockPreview = $this->plugin->filterPendingCommentBlock($blockContent, [], $block);
+
+        self::assertStringContainsString('<strong>Tučný text</strong>', $blockPreview);
+        self::assertStringContainsString('<li>odrážka</li>', $blockPreview);
+        self::assertStringContainsString('<pre', $blockPreview);
+        self::assertStringContainsString('comment-awaiting-moderation', $blockPreview);
+        self::assertStringNotContainsString('<a ', $blockPreview);
+        self::assertStringNotContainsString('href=', $blockPreview);
+    }
+
+    #[Test]
     public function pendingCommentPreviewIsUntouchedWhenPendingLinksAreShown(): void
     {
         \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];

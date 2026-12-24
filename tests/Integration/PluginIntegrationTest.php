@@ -402,7 +402,9 @@ final class PluginIntegrationTest extends TestCase
             'comment_post_ID' => $postId,
             'comment_author' => 'Tester',
             'comment_author_email' => 'tester@example.com',
-            'comment_content' => "**ahoj**\n\n\"odkaz\":https://example.com/spam",
+            'comment_content' => "**ahoj** a \"odkaz\":https://example.com/spam\n\n"
+                . "- odrážka\n- druhá\n\n"
+                . "/--code php\necho \"Ahoj\";\n\\--",
             'comment_approved' => 0,
         ]);
 
@@ -420,6 +422,16 @@ final class PluginIntegrationTest extends TestCase
             comment_text($commentId);
             $classicHtml = (string) ob_get_clean();
 
+            // Druhý průchod řetězcem nad textem, ze kterého core značky
+            // už odstranil, nesmí uložené plné HTML degradovat.
+            $comment = get_comment($commentId);
+            self::assertInstanceOf(\WP_Comment::class, $comment);
+            $stripped = wp_kses($classicHtml, []);
+            apply_filters('comment_text', $stripped, $comment);
+            // wpautop nad ořezaným textem nechá odstavce; ani ty nesmí
+            // obnovu formátování zablokovat.
+            $autopPreview = Plugin::instance()->restorePendingComment(wpautop($stripped), $comment);
+
             // Blokové téma: strip běží v bloku až po řetězci.
             $parsed = parse_blocks('<!-- wp:comment-content /-->');
             $blockHtml = (new \WP_Block($parsed[0], ['commentId' => $commentId]))->render();
@@ -430,8 +442,11 @@ final class PluginIntegrationTest extends TestCase
             wp_delete_comment($commentId, true);
         }
 
-        foreach ([$classicHtml, $blockHtml] as $html) {
+        foreach ([$classicHtml, $autopPreview, $blockHtml] as $html) {
             self::assertStringContainsString('<strong>ahoj</strong>', $html);
+            self::assertStringContainsString('<li>odrážka</li>', $html);
+            self::assertStringContainsString('<pre', $html);
+            self::assertStringContainsString('echo', $html);
             self::assertStringContainsString('odkaz', $html);
             self::assertStringNotContainsString('<a ', $html);
             self::assertStringNotContainsString('href=', $html);
