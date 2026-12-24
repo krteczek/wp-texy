@@ -144,6 +144,13 @@ final class Plugin
         add_filter('rest_pre_dispatch', [$this, 'restDisableTypography'], 10, 3);
         // Captures the actual result of WordPress transformations so the
         // origin check does not have to re-run foreign filters.
+        // Spike post_content_filtered: source lives in the filtered field,
+        // safe HTML in post_content. Revisions must carry the source too.
+        add_filter('_wp_post_revision_fields', [$this, 'revisionFields']);
+        add_filter('the_editor_content', [$this, 'editorContent']);
+        foreach ($this->texyPostTypes() as $postType) {
+            add_filter('rest_prepare_' . $postType, [$this, 'restPrepare'], 10, 2);
+        }
         add_filter('content_pagination', [$this, 'rememberPagination'], PHP_INT_MAX, 2);
         add_filter('the_content_more_link', [$this, 'rememberMoreLink'], PHP_INT_MAX);
 
@@ -247,7 +254,14 @@ final class Plugin
             return $content;
         }
 
-        if (!$this->matchesPostSource($content, $post)) {
+        $filteredSource = $post->post_content_filtered;
+
+        if ($filteredSource !== '') {
+            // Spike: render from the source in post_content_filtered;
+            // $content is already safe HTML. Segment (more/nextpage)
+            // handling is not proven by the spike yet.
+            $content = $filteredSource;
+        } elseif (!$this->matchesPostSource($content, $post)) {
             // Unverified content must not pass as raw HTML: the Texy source
             // may have bypassed KSES when saved. Let it go through the
             // standard post KSES.
@@ -370,9 +384,55 @@ final class Plugin
      */
     private function archiveSource(\WP_Post $post): string
     {
-        return function_exists('strip_shortcodes')
-            ? strip_shortcodes($post->post_content)
+        $source = $post->post_content_filtered !== ''
+            ? $post->post_content_filtered
             : $post->post_content;
+
+        return function_exists('strip_shortcodes')
+            ? strip_shortcodes($source)
+            : $source;
+    }
+
+    /**
+     * @param array<string, string> $fields
+     * @return array<string, string>
+     */
+    public function revisionFields(array $fields): array
+    {
+        $fields['post_content_filtered'] = __('Texy source', 'wp-texy');
+
+        return $fields;
+    }
+
+    public function editorContent(string $content): string
+    {
+        $post = get_post();
+
+        if (
+            $post instanceof \WP_Post
+            && PostMeta::isTexy($post->ID)
+            && $post->post_content_filtered !== ''
+        ) {
+            return $post->post_content_filtered;
+        }
+
+        return $content;
+    }
+
+    /** Spike: REST content.raw stays safe HTML, source is its own field. */
+    public function restPrepare(mixed $response, mixed $post = null): mixed
+    {
+        if (
+            is_object($response)
+            && isset($response->data)
+            && is_array($response->data)
+            && $post instanceof \WP_Post
+            && PostMeta::isTexy($post->ID)
+        ) {
+            $response->data['texy_source'] = $post->post_content_filtered;
+        }
+
+        return $response;
     }
 
     /**
@@ -1250,25 +1310,42 @@ final class Plugin
         // ran them before wp_insert_post_data); a filter with side effects
         // beyond transforming the value will see the save twice.
         $content = wp_unslash($unsanitizedPostarr['post_content']);
-        $ksesPriority = has_filter('content_save_pre', 'wp_filter_post_kses');
+        // Spike: the source goes to post_content_filtered. Core KSES also
+        // filters content_filtered_save_pre, so re-run it without KSES for
+        // the verified post only. A mistake here can only damage the
+        // source; the field is never printed by core.
+        $ksesPriority = has_filter('content_filtered_save_pre', 'wp_filter_post_kses');
 
         if ($ksesPriority !== false) {
-            remove_filter('content_save_pre', 'wp_filter_post_kses', $ksesPriority);
+            remove_filter('content_filtered_save_pre', 'wp_filter_post_kses', $ksesPriority);
         }
 
         try {
-            $filtered = apply_filters('content_save_pre', wp_slash($content));
+            $filtered = apply_filters('content_filtered_save_pre', wp_slash($content));
         } finally {
             if ($ksesPriority !== false) {
-                add_filter('content_save_pre', 'wp_filter_post_kses', $ksesPriority);
+                add_filter('content_filtered_save_pre', 'wp_filter_post_kses', $ksesPriority);
             }
         }
 
         // $data is slashed at this point and core unslashes it after the
-        // filter, so the restored source must stay slashed; unslashing it
-        // here would make core strip real backslashes (e.g. the \-- closing
-        // a Texy code block) on its second unslash.
-        $data['post_content'] = is_string($filtered) ? $filtered : wp_slash($content);
+        // filter, so the source must stay slashed; unslashing it here would
+        // make core strip real backslashes (e.g. the \-- closing a Texy
+        // code block) on its second unslash.
+        $data['post_content_filtered'] = is_string($filtered) ? $filtered : wp_slash($content);
+
+        // post_content holds safe HTML only: render under the post policy
+        // and pass through wp_kses_post, so deactivation, RSS, search and
+        // foreign plugins never see the raw source.
+        $post = get_post($this->ksesBypassPostId);
+        $policy = $post instanceof \WP_Post ? $this->policyForPost($post) : wp_texy_policy();
+        $html = $this->renderSafely(
+            $content,
+            $policy,
+            $this->locale(),
+            $this->settings->renderConfig(),
+        );
+        $data['post_content'] = wp_slash(wp_kses_post($html));
 
         return $data;
     }

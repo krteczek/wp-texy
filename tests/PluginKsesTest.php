@@ -105,7 +105,8 @@ final class PluginKsesTest extends TestCase
         // $data je ve filtru slashované, core ho po filtru unslashuje;
         // obnovený zdroj proto musí zůstat slashovaný, jinak core
         // druhé unslashování smaže skutečné zpětné lomítko (\--).
-        self::assertSame(addslashes($source), $restored['post_content']);
+        self::assertSame(addslashes($source), $restored['post_content_filtered']);
+        self::assertStringNotContainsString('<script>', $restored['post_content']);
         self::assertSame(
             $data,
             $this->plugin->filterInsertPostData(
@@ -152,7 +153,8 @@ final class PluginKsesTest extends TestCase
         // $data je ve filtru slashované, core ho po filtru unslashuje;
         // obnovený zdroj proto musí zůstat slashovaný, jinak core
         // druhé unslashování smaže skutečné zpětné lomítko (\--).
-        self::assertSame(addslashes($source), $restored['post_content']);
+        self::assertSame(addslashes($source), $restored['post_content_filtered']);
+        self::assertStringNotContainsString('<script>', $restored['post_content']);
 
         // Revize cizího příspěvku bypass nedostane.
         $foreign = $data;

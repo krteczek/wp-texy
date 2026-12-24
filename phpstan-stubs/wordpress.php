@@ -335,6 +335,12 @@ function get_posts(array $args = []): array
     return [];
 }
 
+/** @param array<string, mixed> $postarr */
+function wp_update_post(array $postarr = [], bool $wpError = false): mixed
+{
+    return 0;
+}
+
 function wp_json_encode(mixed $value, int $flags = 0, int $depth = 512): string|false
 {
     return $depth > 0 ? '' : false;
@@ -461,6 +467,7 @@ class WP_Post
     public string $post_author = '0';
 
     public string $post_content = '';
+    public string $post_content_filtered = '';
 
     public string $post_excerpt = '';
 

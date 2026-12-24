@@ -167,3 +167,7 @@ msgstr ""
 #: src/Plugin.php
 msgid "WP Texy! posts store Texy source that may contain HTML saved bypassing KSES. Before deactivating WP Texy!, convert or sanitize those posts, or install the must-use guard described in %s; otherwise WordPress will print the source as raw HTML."
 msgstr ""
+
+#: src/Plugin.php
+msgid "Texy source"
+msgstr ""

@@ -169,3 +169,7 @@ msgstr "Odebrání typu příspěvku nezruší označení existujících Texy p�
 #: src/Plugin.php
 msgid "WP Texy! posts store Texy source that may contain HTML saved bypassing KSES. Before deactivating WP Texy!, convert or sanitize those posts, or install the must-use guard described in %s; otherwise WordPress will print the source as raw HTML."
 msgstr "Příspěvky WP Texy! ukládají Texy zdroj, který může obsahovat HTML uložené s obejitím KSES. Před deaktivací WP Texy! tyto příspěvky převeďte nebo sanitizujte, případně nainstalujte must-use strážce popsaného v %s; jinak WordPress zdroj vypíše jako surové HTML."
+
+#: src/Plugin.php
+msgid "Texy source"
+msgstr "Texy zdroj"

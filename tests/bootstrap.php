@@ -32,6 +32,7 @@ if (!class_exists('WP_Post')) {
         public int $post_author = 0;
 
         public string $post_content = '';
+    public string $post_content_filtered = '';
 
         public string $post_excerpt = '';
 
