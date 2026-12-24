@@ -176,6 +176,11 @@ function get_post(mixed $post = null, string $output = 'OBJECT', string $filter 
     return null;
 }
 
+function get_post_field(string $field, mixed $post = null, string $context = 'display'): mixed
+{
+    return '';
+}
+
 function get_post_meta(int $post_id, string $key = '', bool $single = false): mixed
 {
     return '';
@@ -461,6 +466,10 @@ class WP_Post
     public string $post_author = '0';
 
     public string $post_content = '';
+
+    public string $post_content_filtered = '';
+
+    public int $post_parent = 0;
 
     public string $post_excerpt = '';
 
