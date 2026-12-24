@@ -253,6 +253,50 @@ final class RenderTest extends TestCase
     }
 
     #[Test]
+    public function guestCanUseEveryListType(): void
+    {
+        // Petr's live comment example: bullets, then a decimal list.
+        $html = $this->render(
+            0,
+            "- odrážka\n- druhá **odrážka**\n  - vnořená\n\n1) první\n2) druhá",
+        );
+        self::assertStringContainsString('<ul>', $html);
+        self::assertStringContainsString('<ol>', $html);
+        self::assertStringContainsString('<li>první</li>', $html);
+        self::assertStringContainsString('<li>druhá</li>', $html);
+
+        self::assertStringContainsString('<ol>', $this->render(0, "1. první\n2. druhá"));
+
+        $roman = $this->render(0, "I. první\nII. druhá");
+        self::assertStringContainsString('list-style-type:upper-roman', $roman);
+        self::assertStringContainsString(
+            'list-style-type:upper-roman',
+            $this->render(0, "I) první\nII) druhá"),
+        );
+
+        self::assertStringContainsString(
+            'list-style-type:lower-alpha',
+            $this->render(0, "a) první\nb) druhá"),
+        );
+        self::assertStringContainsString(
+            'list-style-type:upper-alpha',
+            $this->render(0, "A) první\nB) druhá"),
+        );
+
+        $definition = $this->render(0, "Termín:\n\t- definice");
+        self::assertStringContainsString('<dl>', $definition);
+        self::assertStringContainsString('<dt>Termín</dt>', $definition);
+        self::assertStringContainsString('<dd>definice</dd>', $definition);
+    }
+
+    #[Test]
+    public function guestStillCannotUseHeadingsOrImages(): void
+    {
+        self::assertStringNotContainsString('<h3', $this->render(0, '### nadpis'));
+        self::assertStringNotContainsString('<img', $this->render(0, '[* /x.png *]'));
+    }
+
+    #[Test]
     public function guestCannotUseTablesButAuthorCan(): void
     {
         $source = "| A | B\n|---|---\n| 1 | 2";

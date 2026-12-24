@@ -78,7 +78,7 @@ Bezpečnost je rozdělena do nezávislých vrstev.
 
 Mapa syntaxí je konstanta `Profiles::SYNTAX` v `src/Profiles.php`. Profily:
 
-- `guest` – základní formátování, odkazy, seznamy, citace a bloky kódu (`FencedCode`, `Delimited` + `DelimitedCode`, `DelimitedPre`; kód se escapuje, nevykonává); žádné tabulky, obrázky, nadpisy ani surové HTML;
+- `guest` – základní formátování, odkazy, všechny typy seznamů (`List`, `ListDecimal`, `ListRoman`, `ListAlpha`, `DefinitionList`), citace a bloky kódu (`FencedCode`, `Delimited` + `DelimitedCode`, `DelimitedPre`; kód se escapuje, nevykonává); žádné tabulky, obrázky, nadpisy ani surové HTML;
 - `author` – další formátování, odkazy, obrázky, tabulky, nadpisy, bloky kódu a surové HTML (to až podle KSES);
 - `trusted` – všechny **vestavěné** syntaxe kromě direktiv (`script`), plné HTML; vlastní syntaxe jen výslovně přes `wp_texy_grants`.
 
@@ -426,7 +426,7 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - **Odebrání post typu z nastavení** nemaže existující `_wp_texy`; takový obsah se dál renderuje jako Texy, ale editor se zapne. Řešení je otevřené.
 - **Cache v post meta** je jednoduchá a bezpečná, ale u velkých webů nafukuje DB; objektová cache nebo vlastní tabulka je možné budoucí optimum.
 - **Druhý `wp_kses`** pro guest/author dnes chybí; spoléháme na Texy HTML a URL politiku.
-- **Komentáře** jsou opt-in (výchozí vypnuté), **termíny** výchozí zapnuté; obojí používá guest profil včetně bloků kódu. Změna guest mapy zvedla `Profiles::VERSION` na 4.
+- **Komentáře** jsou opt-in (výchozí vypnuté), **termíny** výchozí zapnuté; obojí používá guest profil včetně bloků kódu a všech typů seznamů. Změna guest mapy zvedla `Profiles::VERSION` na 5.
 - **REST náhled** patří konzumentovi/editoru; WP Texy! dodává jen render API a konfiguraci.
 - **Filtry `wp_texy_policy` a `wp_texy_grants`** jsou implementované; politika se smí jen zúžit a URL vzory musí zůstat stejné.
 - **WP Texy! nezná žádný editor**; veškerá integrace jde přes `wp_texy_*` API a žádný hook nesmí být pojmenovaný podle editoru.

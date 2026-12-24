@@ -83,6 +83,12 @@ final class ProfilesTest extends TestCase
 
         self::assertTrue($policy->syntaxEnabled('phrase/strong'));
         self::assertTrue($policy->syntaxEnabled('blockquote'));
+        // Every Texy list type is allowed for guests.
+        self::assertTrue($policy->syntaxEnabled('list'));
+        self::assertTrue($policy->syntaxEnabled('list/decimal'));
+        self::assertTrue($policy->syntaxEnabled('list/roman'));
+        self::assertTrue($policy->syntaxEnabled('list/alpha'));
+        self::assertTrue($policy->syntaxEnabled('list/definition'));
         self::assertTrue($policy->syntaxEnabled('fenced-code'));
         self::assertTrue($policy->syntaxEnabled('blocks'));
         self::assertTrue($policy->syntaxEnabled('block/code'));

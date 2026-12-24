@@ -74,7 +74,7 @@ They are left untouched and keep the standard WordPress rendering.
 
 Yes, once you opt in. Texy comments are off by default because comments are visitor content; enable them under *Settings → WP Texy!* → *Process comments as Texy*. Each feature there can be switched on or off separately.
 
-Visitors then write under the strict `guest` profile: basic formatting, links, lists, quotes and code blocks, but no tables, images, headings or raw HTML. Both code syntaxes work:
+Visitors then write under the strict `guest` profile: basic formatting, links, every list type (bulleted, decimal, Roman, alphabetical and definition lists), quotes and code blocks, but no tables, images, headings or raw HTML. Both code syntaxes work:
 
 ```
 ```php
