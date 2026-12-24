@@ -1139,31 +1139,61 @@ final class Plugin
 
         $this->ksesBypassPostId = $postId;
 
-        // Replace the core KSES callback with a scoped one instead of
-        // removing it for the whole request: another post saved later in
-        // the same request must still go through KSES.
-        remove_filter('content_save_pre', 'wp_filter_post_kses');
-        add_filter('content_save_pre', [$this, 'filterContentSavePre'], 10, 2);
+        // content_save_pre receives only the field value, never the post
+        // identity, so removing wp_filter_post_kses there would disable
+        // KSES for every post saved in this request. Instead KSES runs as
+        // core intends and wp_insert_post_data — which knows the post —
+        // restores the verified Texy post's source afterwards.
+        add_filter('wp_insert_post_data', [$this, 'filterInsertPostData'], 10, 4);
     }
 
     /**
-     * content_save_pre replacement: only the post whose save request
-     * verified the Texy nonce bypasses KSES; everything else is filtered
-     * exactly as core would.
+     * Restore the Texy source of the verified post after KSES ran on it.
+     * Any other post saved in the same request keeps core KSES filtering.
      *
+     * @param array<string, mixed> $data
      * @param array<string, mixed> $postarr
+     * @param array<string, mixed> $unsanitizedPostarr
+     * @return array<string, mixed>
      */
-    public function filterContentSavePre(string $content, array $postarr = []): string
-    {
+    public function filterInsertPostData(
+        array $data,
+        array $postarr,
+        array $unsanitizedPostarr = [],
+        bool $update = false,
+    ): array {
         $postId = isset($postarr['ID']) && is_numeric($postarr['ID']) ? (int) $postarr['ID'] : 0;
 
-        if ($postId > 0 && $postId === $this->ksesBypassPostId) {
-            return $content;
+        if (
+            $postId <= 0
+            || $postId !== $this->ksesBypassPostId
+            || !isset($unsanitizedPostarr['post_content'])
+            || !is_string($unsanitizedPostarr['post_content'])
+        ) {
+            return $data;
         }
 
-        return function_exists('wp_filter_post_kses')
-            ? wp_filter_post_kses($content)
-            : $content;
+        // wp_insert_post() input is slashed and $data is unslashed. Re-run
+        // content_save_pre without KSES so other plugins' filters still
+        // apply to the source exactly as they did before.
+        $content = wp_unslash($unsanitizedPostarr['post_content']);
+        $ksesPriority = has_filter('content_save_pre', 'wp_filter_post_kses');
+
+        if ($ksesPriority !== false) {
+            remove_filter('content_save_pre', 'wp_filter_post_kses', $ksesPriority);
+        }
+
+        try {
+            $filtered = apply_filters('content_save_pre', wp_slash($content));
+        } finally {
+            if ($ksesPriority !== false) {
+                add_filter('content_save_pre', 'wp_filter_post_kses', $ksesPriority);
+            }
+        }
+
+        $data['post_content'] = is_string($filtered) ? wp_unslash($filtered) : $content;
+
+        return $data;
     }
 
     public function addMetaBox(): void

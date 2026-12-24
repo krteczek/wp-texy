@@ -136,9 +136,9 @@ function remove_filter(string $hook_name, array|callable|string $callback, int $
 /**
  * @param array<array-key, mixed>|callable|string|false $callback
  */
-function has_filter(string $hook_name, array|callable|string|false $callback = false): bool
+function has_filter(string $hook_name, array|callable|string|false $callback = false): int|false
 {
-    return false;
+    return $callback === false ? false : 10;
 }
 
 function apply_filters(string $hook_name, mixed $value, mixed ...$args): mixed

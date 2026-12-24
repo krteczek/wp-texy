@@ -450,7 +450,7 @@ final class ContentPipelineIntegrationTest extends TestCase
         try {
             Plugin::instance()->maybeDisableKses();
 
-            self::assertFalse(has_filter('content_save_pre', 'wp_filter_post_kses'));
+            self::assertNotFalse(has_filter('content_save_pre', 'wp_filter_post_kses'));
             self::assertNotFalse(has_filter('excerpt_save_pre', 'wp_filter_post_kses'));
 
             $result = wp_update_post([
@@ -465,10 +465,16 @@ final class ContentPipelineIntegrationTest extends TestCase
             self::assertInstanceOf(\WP_Post::class, $updated);
             self::assertStringContainsString('<script>', $updated->post_content);
             self::assertStringNotContainsString('<script>', $updated->post_excerpt);
+
+            // Jiný příspěvek uložený v témže požadavku dál prochází KSES.
+            $other = $this->createPost(wp_slash('<script>window.__audit_other=1</script>'), [
+                'post_author' => $authorId,
+            ]);
+            self::assertStringNotContainsString('<script>', $other->post_content);
         } finally {
             $_POST = $oldPost;
             wp_set_current_user($oldUser);
-            remove_filter('content_save_pre', [Plugin::instance(), 'filterContentSavePre'], 10);
+            remove_filter('wp_insert_post_data', [Plugin::instance(), 'filterInsertPostData'], 10);
             kses_init();
         }
     }

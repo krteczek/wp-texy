@@ -74,8 +74,9 @@ final class PluginKsesTest extends TestCase
 
         $this->plugin->maybeDisableKses();
 
-        self::assertContains('content_save_pre', \WpTexyStubs::$removedFilters);
-        self::assertNotContains('excerpt_save_pre', \WpTexyStubs::$removedFilters);
+        // KSES se neodstraňuje; bypass běží přes wp_insert_post_data.
+        self::assertSame([], \WpTexyStubs::$removedFilters);
+        self::assertArrayHasKey('wp_insert_post_data', \WpTexyStubs::$filters);
     }
 
     #[Test]
@@ -92,16 +93,28 @@ final class PluginKsesTest extends TestCase
         $this->plugin->maybeDisableKses();
 
         $source = 'Kod <script>alert(1)</script>';
-        // Ověřený příspěvek projde beze změny, jiný příspěvek v témže
-        // požadavku dál prochází KSES.
-        self::assertSame($source, $this->plugin->filterContentSavePre($source, ['ID' => 10]));
-        self::assertStringNotContainsString(
-            '<script>',
-            $this->plugin->filterContentSavePre($source, ['ID' => 11]),
+        $data = ['post_content' => 'Kod alert(1)'];
+        // Ověřený příspěvek dostane zdroj zpět, jiný příspěvek v témže
+        // požadavku zůstává po KSES.
+        $restored = $this->plugin->filterInsertPostData(
+            $data,
+            ['ID' => 10],
+            ['post_content' => addslashes($source)],
+            true,
         );
-        self::assertStringNotContainsString(
-            '<script>',
-            $this->plugin->filterContentSavePre($source, []),
+        self::assertSame($source, $restored['post_content']);
+        self::assertSame(
+            $data,
+            $this->plugin->filterInsertPostData(
+                $data,
+                ['ID' => 11],
+                ['post_content' => addslashes($source)],
+                true,
+            ),
+        );
+        self::assertSame(
+            $data,
+            $this->plugin->filterInsertPostData($data, [], ['post_content' => $source], false),
         );
     }
 
