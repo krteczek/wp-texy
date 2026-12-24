@@ -61,6 +61,9 @@ final class FilteredSourceIntegrationTest extends TestCase
 
         $_POST = [];
         Plugin::instance()->maybeDisableKses();
+        // rest_do_request() does not fire rest_post_dispatch, so the
+        // typography filters disconnected for a REST read stay off.
+        Plugin::instance()->restoreTypographyFilters();
         wp_set_current_user($this->oldUser);
         kses_init();
 

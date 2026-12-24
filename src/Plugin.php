@@ -153,6 +153,9 @@ final class Plugin
             add_filter('rest_pre_insert_' . $postType, [$this, 'restPreInsert'], 10, 2);
         }
         add_filter('rest_pre_dispatch', [$this, 'restDisableTypography'], 10, 3);
+        // Put the typography filters back after the REST response, so a
+        // long-lived process (tests, CLI) does not keep them disconnected.
+        add_filter('rest_post_dispatch', [$this, 'restRestoreTypography'], 10, 3);
         // Captures the actual result of WordPress transformations so the
         // origin check does not have to re-run foreign filters.
         add_filter('content_pagination', [$this, 'rememberPagination'], PHP_INT_MAX, 2);
@@ -354,7 +357,7 @@ final class Plugin
         $fallbackPages = $this->expectedPages($fallback, $post);
 
         if (count($sourcePages) !== count($fallbackPages)) {
-            return [[$fallback, $source]];
+            return $this->withExcerptPairVariants([[$fallback, $source]]);
         }
 
         $pairs = [[$fallback, $source]];
@@ -379,7 +382,42 @@ final class Plugin
             }
         }
 
-        return $pairs;
+        return $this->withExcerptPairVariants($pairs);
+    }
+
+    /**
+     * wp_trim_excerpt() strips shortcodes and block markup from the
+     * content before the_content runs, so the fallback segment may
+     * arrive in that reduced shape; it still pairs with the full source.
+     *
+     * @param list<array{0: string, 1: string}> $pairs
+     * @return list<array{0: string, 1: string}>
+     */
+    private function withExcerptPairVariants(array $pairs): array
+    {
+        $variants = [];
+
+        foreach ($pairs as [$fallback, $source]) {
+            $variants[] = [$fallback, $source];
+
+            if (!function_exists('strip_shortcodes')) {
+                continue;
+            }
+
+            $current = strip_shortcodes($fallback);
+            $variants[] = [$current, $source];
+
+            if (function_exists('excerpt_remove_blocks')) {
+                $current = excerpt_remove_blocks($current);
+                $variants[] = [$current, $source];
+
+                if (function_exists('excerpt_remove_footnotes')) {
+                    $variants[] = [excerpt_remove_footnotes($current), $source];
+                }
+            }
+        }
+
+        return $variants;
     }
 
     /**
@@ -1026,6 +1064,13 @@ final class Plugin
         }
 
         $this->removeTypographyFilters();
+
+        return $result;
+    }
+
+    public function restRestoreTypography(mixed $result, mixed $server, mixed $request): mixed
+    {
+        $this->restoreTypographyFilters();
 
         return $result;
     }
