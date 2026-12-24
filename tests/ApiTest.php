@@ -425,4 +425,25 @@ final class ApiTest extends TestCase
 
         self::assertFalse(\_wp_texy_syntax_cache_usable());
     }
+
+    #[Test]
+    public function sourceApiReturnsFilteredSourceAndFailsClosed(): void
+    {
+        $post = $this->post(10, 1);
+        $post->post_content = '<p>fallback</p>';
+        $post->post_content_filtered = 'Zdroj **b**';
+
+        self::assertSame('Zdroj **b**', \wp_texy_source(10));
+        self::assertNull(\wp_texy_source(0));
+        self::assertNull(\wp_texy_source(-1));
+
+        // Legacy příspěvek: zdroj ještě v post_content.
+        $post->post_content_filtered = '';
+        $post->post_content = 'Stary zdroj';
+        self::assertSame('Stary zdroj', \wp_texy_source(10));
+
+        // Ne-Texy příspěvek zdroj nemá, fallback se nevrací.
+        PostMeta::set(10, false);
+        self::assertNull(\wp_texy_source(10));
+    }
 }

@@ -176,6 +176,11 @@ msgstr ""
 msgid "Legacy Texy post: %d"
 msgstr ""
 
+#. translators: %d: post ID
+#: src/Cli.php
+msgid "Failed to convert legacy Texy post: %d"
+msgstr ""
+
 #: src/Cli.php
 msgid "Converted %d post."
 msgid_plural "Converted %d posts."

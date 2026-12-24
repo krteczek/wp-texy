@@ -22,7 +22,7 @@ The plugin provides:
 * a fingerprint-based render cache with explicit invalidation,
 * Texy rendering for term descriptions (all taxonomies) and RSS excerpts, with opt-in Texy rendering for comments (including escaped code blocks for visitors),
 * an admin settings page and WP-CLI commands for cache maintenance,
-* a small public API: `wp_texy_policy()`, `wp_texy_effective_policy()`, `wp_texy_render()` and `wp_texy_config()`.
+* a small public API: `wp_texy_policy()`, `wp_texy_effective_policy()`, `wp_texy_render()`, `wp_texy_source()` and `wp_texy_config()`.
 
 WP Texy! works without any editor plugin. Editor integrations are separate projects that consume its public API; WP Texy! does not know or depend on a specific editor.
 
@@ -113,6 +113,8 @@ Yes:
 
 Without an author the strictest `guest` profile is used. Add `post_id` to use the stored policy snapshot for a post. The optional `render_config` context key accepts a `WpTexy\RenderConfig` instance; `wp_texy_config()` returns a generic editor configuration, including `comments`/`terms` (whether the owner enabled Texy comments and term descriptions), `excerpt_words` and `guest_source_limit` (the byte ceiling above which guest content is printed escaped instead of rendered).
 
+To read a post's Texy source from another plugin, use `wp_texy_source( $post_id )`: it returns the source (also for a legacy unmigrated post) or `null` for a missing or non-Texy post, never the fallback HTML. The source may contain hidden notes, so check authorization before showing it to anyone.
+
 For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it returns the intersection of the post policy (author and stored snapshot) and the policy of the user saving or previewing, built the same way as when the snapshot is stored on save. Do not intersect two `wp_texy_policy()` calls yourself — a `wp_texy_policy` filter narrowing by `saver_id` would then apply on save but not in the preview. Invalid IDs and errors fail closed to the strictest policy.
 
 == Changelog ==
@@ -127,6 +129,7 @@ For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it
 * Security: every `srcset` candidate is checked against the image URL policy; a forbidden scheme as a later candidate (`data:`, `javascript:`) removes the whole attribute. Cache format bumped to 7.
 * Fixed: the terms setting is labelled as term descriptions of all taxonomies, which is what it always processed; the cache record cap now applies to the serialized JSON record, and the settings page warns that removing a post type does not unflag existing Texy posts.
 * Added: `wp_texy_config()` also returns `comments`, `terms`, `excerpt_words` and `guest_source_limit`, so an editor integration can tell whether Texy comments are enabled and match its byte counter to the guest render cap without reading the plugin settings.
+* Added: `wp_texy_source( $post_id )` returns a post's Texy source for server-side integrations (null for missing or non-Texy posts); the migration command now reports posts whose conversion failed and retries them on the next run.
 * Added: `wp_texy_effective_policy( $post_id, $saver_id )` returns the intersection of the post policy and the saver's policy for editor previews, so a `wp_texy_policy` filter narrowing by `saver_id` applies in the preview exactly as on save.
 * Security: policy intersection now intersects URL schemes too, so an author saving or previewing a trusted post no longer keeps the trusted-only `ftp` scheme; a filter may genuinely narrow the scheme list, and an unparseable scheme pattern fails closed to no schemes.
 * Changed: after activation Texy runs for the site owner's own content by default — post types `post` and `page`, term descriptions, typography and hyphenation; comments stay opt-in (off by default). Every feature can be switched separately in settings, and the Plugins screen links to the settings page.

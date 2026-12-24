@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use WpTexy\FilteredSourceStore;
 use WpTexy\Plugin;
 use WpTexy\Policy;
 use WpTexy\PolicyStore;
@@ -312,6 +313,45 @@ if (!function_exists('wp_texy_effective_policy')) {
             _wp_texy_log_error($error);
 
             return _wp_texy_fail_closed_policy();
+        }
+    }
+}
+
+if (!function_exists('wp_texy_source')) {
+    /**
+     * Texy source of a post, for editor and other server-side
+     * integrations that must not guess where the source lives: the
+     * `post_content_filtered` field, or for a legacy unmigrated post
+     * the source still sitting in `post_content`.
+     *
+     * Returns null for an invalid ID, a missing post, a post that is
+     * not Texy, and on any error — never the fallback HTML. The source
+     * may contain hidden notes (`/--comment` blocks), so the caller is
+     * responsible for authorization before showing it to anyone; the
+     * REST `texy_source` field requires `edit_post` for the same
+     * reason. Writing the source stays with the form and the REST
+     * field, which regenerate the fallback HTML and the policy
+     * snapshot together. Additive within API version 1; detect it
+     * with `function_exists('wp_texy_source')`.
+     */
+    function wp_texy_source(int $post_id): ?string
+    {
+        try {
+            if ($post_id <= 0 || !function_exists('get_post')) {
+                return null;
+            }
+
+            $post = get_post($post_id);
+
+            if (!$post instanceof \WP_Post || !PostMeta::isTexy($post_id)) {
+                return null;
+            }
+
+            return FilteredSourceStore::sourceForPost($post);
+        } catch (Throwable $error) {
+            _wp_texy_log_error($error);
+
+            return null;
         }
     }
 }

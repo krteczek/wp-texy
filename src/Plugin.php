@@ -78,6 +78,9 @@ final class Plugin
      */
     private bool $texyRendered = false;
 
+    /** @var array<int, int> REST requests (object IDs) that disconnected the typography filters. */
+    private array $restTypographyRequests = [];
+
     /** Post ID whose save request verified the Texy nonce. */
     private int $verifiedPostId = 0;
 
@@ -152,10 +155,12 @@ final class Plugin
         foreach ($this->texyPostTypes() as $postType) {
             add_filter('rest_pre_insert_' . $postType, [$this, 'restPreInsert'], 10, 2);
         }
-        add_filter('rest_pre_dispatch', [$this, 'restDisableTypography'], 10, 3);
-        // Put the typography filters back after the REST response, so a
-        // long-lived process (tests, CLI) does not keep them disconnected.
-        add_filter('rest_post_dispatch', [$this, 'restRestoreTypography'], 10, 3);
+        // before/after_callbacks bracket every dispatch that reaches a
+        // handler — serve_request, batch, embeds and rest_do_request()
+        // alike — unlike rest_post_dispatch, which rest_do_request()
+        // never fires and batch/embed fire per sub-request.
+        add_filter('rest_request_before_callbacks', [$this, 'restDisableTypography'], 10, 3);
+        add_filter('rest_request_after_callbacks', [$this, 'restRestoreTypography'], 10, 3);
         // Captures the actual result of WordPress transformations so the
         // origin check does not have to re-run foreign filters.
         add_filter('content_pagination', [$this, 'rememberPagination'], PHP_INT_MAX, 2);
@@ -1044,35 +1049,59 @@ final class Plugin
      * REST `content.rendered` does not go through the `wp` action, so the
      * filters are disconnected here. Applies only to a request for a single
      * Texy post; lists stay unchanged.
+     *
+     * Hooked to `rest_request_before_callbacks`, which core fires for
+     * every dispatch that matched a handler — a served request, a batch
+     * sub-request, an embed and a bare `rest_do_request()` alike — and
+     * `rest_request_after_callbacks` fires after the handler even when
+     * it returned an error. Requests that fail authentication or match
+     * no route never reach either hook and never disconnect anything.
+     * The request stack keeps the filters disconnected while an outer
+     * Texy dispatch is still running and an inner one (embed, batch,
+     * a handler calling `rest_do_request()`) finishes first.
      */
-    public function restDisableTypography(mixed $result, mixed $server, mixed $request): mixed
+    public function restDisableTypography(mixed $response, mixed $handler, mixed $request): mixed
     {
         if (!$request instanceof \WP_REST_Request) {
-            return $result;
+            return $response;
         }
 
         $route = $request->get_route();
 
         if (preg_match('~^/wp/v2/[a-z0-9_-]+/(\d+)$~', $route, $matches) !== 1) {
-            return $result;
+            return $response;
         }
 
         $post = get_post((int) $matches[1]);
 
         if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
-            return $result;
+            return $response;
         }
 
+        $this->restTypographyRequests[] = spl_object_id($request);
         $this->removeTypographyFilters();
 
-        return $result;
+        return $response;
     }
 
-    public function restRestoreTypography(mixed $result, mixed $server, mixed $request): mixed
+    public function restRestoreTypography(mixed $response, mixed $handler, mixed $request): mixed
     {
-        $this->restoreTypographyFilters();
+        // after_callbacks fires for every handler, also ones that never
+        // disconnected anything (a plain post inside a Texy dispatch):
+        // only a request that disconnected counts towards restoring.
+        if ($request instanceof \WP_REST_Request) {
+            $key = array_search(spl_object_id($request), $this->restTypographyRequests, true);
 
-        return $result;
+            if ($key !== false) {
+                unset($this->restTypographyRequests[$key]);
+            }
+        }
+
+        if ($this->restTypographyRequests === []) {
+            $this->restoreTypographyFilters();
+        }
+
+        return $response;
     }
 
     /**
@@ -1080,6 +1109,7 @@ final class Plugin
      */
     public function restoreTypographyFilters(): void
     {
+        $this->restTypographyRequests = [];
         remove_filter('the_content', [$this, 'applyRemovedWpautop'], 10);
 
         foreach ($this->removedTypographyFilters as $filter) {
@@ -1282,21 +1312,28 @@ final class Plugin
 
     /**
      * Converts legacy posts to the filtered-source format. Idempotent:
-     * already converted posts are skipped, so re-running is a no-op.
-     * Without $apply nothing is written (dry-run).
+     * already converted posts are skipped, so re-running is a no-op and
+     * an interrupted run simply continues where it stopped. Without
+     * $apply nothing is written (dry-run). A post whose write fails or
+     * does not convert is reported in `failed` and the batch continues
+     * with the rest; it stays legacy, so a later run retries it.
+     * Current site only: on multisite run the command per site
+     * (`wp --url=… texy migrate-filtered --apply`).
      *
-     * @return array{ids: list<int>, converted: int}
+     * @return array{ids: list<int>, converted: int, failed: list<int>}
      */
     public function migrateFilteredSource(bool $apply): array
     {
         $ids = $this->legacyPostIds();
         $converted = 0;
+        $failed = [];
 
         if ($apply) {
             foreach ($ids as $postId) {
                 $post = get_post($postId);
 
                 if (!$post instanceof \WP_Post) {
+                    $failed[] = $postId;
                     continue;
                 }
 
@@ -1307,21 +1344,19 @@ final class Plugin
                 $updated = wp_update_post(wp_slash([
                     'ID' => $postId,
                     'post_content' => $post->post_content,
-                ]));
+                ]), true);
 
-                if ($updated === 0) {
-                    continue;
-                }
-
-                $after = get_post($postId);
+                $after = $updated instanceof \WP_Error || $updated === 0 ? null : get_post($postId);
 
                 if ($after instanceof \WP_Post && !FilteredSourceStore::isLegacy($after)) {
                     $converted++;
+                } else {
+                    $failed[] = $postId;
                 }
             }
         }
 
-        return ['ids' => $ids, 'converted' => $converted];
+        return ['ids' => $ids, 'converted' => $converted, 'failed' => $failed];
     }
 
     public function addMetaBox(): void

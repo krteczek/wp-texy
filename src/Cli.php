@@ -57,6 +57,14 @@ final class Cli
                     ));
                 }
 
+                foreach ($result['failed'] as $postId) {
+                    \WP_CLI::warning(sprintf(
+                        /* translators: %d: post ID */
+                        __('Failed to convert legacy Texy post: %d', 'wp-texy'),
+                        $postId,
+                    ));
+                }
+
                 if ($apply) {
                     \WP_CLI::success(sprintf(
                         /* translators: %d: number of converted posts */

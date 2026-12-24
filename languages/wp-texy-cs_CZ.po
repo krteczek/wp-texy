@@ -178,6 +178,11 @@ msgstr "Zdroj příspěvku v Texy!"
 msgid "Legacy Texy post: %d"
 msgstr "Starší Texy příspěvek: %d"
 
+#. translators: %d: post ID
+#: src/Cli.php
+msgid "Failed to convert legacy Texy post: %d"
+msgstr "Nepodařilo se převést starší Texy příspěvek: %d"
+
 #: src/Cli.php
 msgid "Converted %d post."
 msgid_plural "Converted %d posts."

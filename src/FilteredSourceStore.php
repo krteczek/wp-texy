@@ -211,8 +211,20 @@ final class FilteredSourceStore
     }
 
     /**
-     * Source from the verified form, with content_save_pre filters
-     * (minus KSES) applied as core would have applied them.
+     * Source from the verified form.
+     *
+     * Filter contract: `content_save_pre` filters apply to the source
+     * exactly once, minus KSES (`wp_filter_post_kses` is removed for
+     * the replay and restored after, also on a throwing filter), so a
+     * plugin editing the source through `content_save_pre` is honoured
+     * and HTML code samples survive. Core already ran the same filters
+     * on the incoming `post_content`, but that result is discarded —
+     * the replay starts from the unsanitized form value, so a filter
+     * with side effects runs twice while its transformation lands
+     * once. `content_filtered_save_pre` filters do not apply to the
+     * source: core ran them on the incoming filtered field, which the
+     * store overwrites. Other save paths (REST `texy_source`,
+     * programmatic) apply neither hook to the source.
      *
      * @param array<string, mixed> $unsanitizedPostarr
      */

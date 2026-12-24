@@ -440,6 +440,10 @@ function get_post_types(array $args = [], string $output = 'names'): array
     return [];
 }
 
+class WP_Error
+{
+}
+
 class WP_CLI
 {
     public static function add_command(string $name, callable $callable): void
@@ -451,6 +455,10 @@ class WP_CLI
     }
 
     public static function log(string $message): void
+    {
+    }
+
+    public static function warning(string $message): void
     {
     }
 
@@ -521,7 +529,7 @@ function clean_post_cache(int $post_id): void
 }
 
 /** @param array<string, mixed> $postarr */
-function wp_update_post(array $postarr, bool $wpError = false): int
+function wp_update_post(array $postarr, bool $wpError = false): int|WP_Error
 {
-    return 0;
+    return $wpError ? new WP_Error() : 0;
 }

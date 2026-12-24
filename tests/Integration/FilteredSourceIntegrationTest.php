@@ -61,8 +61,8 @@ final class FilteredSourceIntegrationTest extends TestCase
 
         $_POST = [];
         Plugin::instance()->maybeDisableKses();
-        // rest_do_request() does not fire rest_post_dispatch, so the
-        // typography filters disconnected for a REST read stay off.
+        // Safety net only: REST dispatches restore the typography
+        // filters themselves (rest_request_after_callbacks).
         Plugin::instance()->restoreTypographyFilters();
         wp_set_current_user($this->oldUser);
         kses_init();
@@ -368,6 +368,199 @@ final class FilteredSourceIntegrationTest extends TestCase
         } finally {
             wp_reset_postdata();
         }
+    }
+
+    #[Test]
+    public function formSaveAppliesContentSavePreOnceAndNotFilteredHook(): void
+    {
+        $authorId = $this->actAsUntrustedAuthor();
+        $post = $this->createTexyPost($authorId);
+
+        $savePre = static fn (string $content): string => $content . "\n[save-pre]";
+        $filteredPre = static fn (string $content): string => $content . "\n[filtered-pre]";
+        add_filter('content_save_pre', $savePre);
+        add_filter('content_filtered_save_pre', $filteredPre);
+
+        try {
+            $this->updateAsForm($post->ID, ['post_content' => self::SOURCE]);
+        } finally {
+            remove_filter('content_save_pre', $savePre);
+            remove_filter('content_filtered_save_pre', $filteredPre);
+        }
+
+        $source = $this->raw($post->ID, 'post_content_filtered');
+        // Cizí plugin přes content_save_pre se uplatní právě jednou,
+        // KSES zdroj neořízne a content_filtered_save_pre se neuplatní.
+        self::assertSame(self::SOURCE . "\n[save-pre]", $source);
+        self::assertStringNotContainsString('[filtered-pre]', $source);
+        self::assertNotFalse(has_filter('content_save_pre', 'wp_filter_post_kses'), 'KSES musí být po uložení zpět.');
+    }
+
+    #[Test]
+    public function restReadRestoresTypographyFiltersWithoutManualRestore(): void
+    {
+        $authorId = $this->actAsUntrustedAuthor();
+        $post = $this->createTexyPost($authorId);
+        $this->updateAsForm($post->ID, ['post_content' => self::SOURCE]);
+        self::assertNotFalse(has_filter('the_content', 'wpautop'));
+
+        // rest_do_request() nevolá rest_post_dispatch; obnova musí
+        // proběhnout sama, bez ručního restoreTypographyFilters().
+        $response = rest_do_request(new \WP_REST_Request('GET', '/wp/v2/posts/' . $post->ID));
+        self::assertSame(200, $response->get_status());
+        self::assertNotFalse(has_filter('the_content', 'wpautop'), 'wpautop se po REST čtení nevrátil.');
+        self::assertNotFalse(has_filter('the_content', 'wptexturize'), 'wptexturize se po REST čtení nevrátil.');
+    }
+
+    #[Test]
+    public function restErrorRestoresTypographyFilters(): void
+    {
+        $authorId = $this->actAsUntrustedAuthor();
+        $post = $this->createTexyPost($authorId);
+        $this->updateAsForm($post->ID, ['post_content' => self::SOURCE]);
+        wp_update_post(['ID' => $post->ID, 'post_status' => 'draft']);
+
+        wp_set_current_user(0);
+        $response = rest_do_request(new \WP_REST_Request('GET', '/wp/v2/posts/' . $post->ID));
+        wp_set_current_user($authorId);
+
+        self::assertGreaterThanOrEqual(400, $response->get_status());
+        self::assertNotFalse(has_filter('the_content', 'wpautop'));
+        self::assertNotFalse(has_filter('the_content', 'wptexturize'));
+    }
+
+    #[Test]
+    public function nestedRestDispatchKeepsTypographyDisconnectedForOuter(): void
+    {
+        $authorId = $this->actAsUntrustedAuthor();
+        $outer = $this->createTexyPost($authorId);
+        $inner = $this->createTexyPost($authorId);
+        $this->updateAsForm($outer->ID, ['post_content' => self::SOURCE]);
+        $this->updateAsForm($inner->ID, ['post_content' => self::SOURCE]);
+
+        $afterInner = null;
+        $nested = false;
+        $nest = static function (mixed $response) use ($inner, &$afterInner, &$nested): mixed {
+            if (!$nested) {
+                $nested = true;
+                // Vnořený dispatch uvnitř handleru vnějšího Texy požadavku.
+                rest_do_request(new \WP_REST_Request('GET', '/wp/v2/posts/' . $inner->ID));
+                $afterInner = has_filter('the_content', 'wpautop');
+            }
+
+            return $response;
+        };
+        add_filter('rest_prepare_post', $nest);
+
+        try {
+            $response = rest_do_request(new \WP_REST_Request('GET', '/wp/v2/posts/' . $outer->ID));
+        } finally {
+            remove_filter('rest_prepare_post', $nest);
+        }
+
+        self::assertSame(200, $response->get_status());
+        self::assertFalse($afterInner, 'Vnitřní dispatch nesmí obnovit typografii vnějšímu.');
+        self::assertNotFalse(has_filter('the_content', 'wpautop'), 'Po vnějším požadavku musí být wpautop zpět.');
+    }
+
+    #[Test]
+    public function migrationReportsFailureAndRetriesOnRerun(): void
+    {
+        $authorId = $this->actAsUntrustedAuthor();
+        $bad = $this->createLegacyPost($authorId);
+        $good = $this->createLegacyPost($authorId);
+        $empty = $this->createPlainPost($authorId);
+        update_post_meta($empty->ID, '_wp_texy', 1);
+
+        global $wpdb;
+        $wpdb->update($wpdb->posts, ['post_content' => '', 'post_content_filtered' => ''], ['ID' => $empty->ID]);
+        clean_post_cache($empty->ID);
+
+        // Simulace selhaného zápisu: jeden příspěvek se nepřevrátí do
+        // nového formátu, dávka přesto pokračuje ostatními.
+        $block = static function (array $data, array $postarr) use ($bad): array {
+            if ((int) ($postarr['ID'] ?? 0) === $bad->ID) {
+                $data['post_content_filtered'] = '';
+                $data['post_content'] = wp_slash(self::SOURCE);
+            }
+
+            return $data;
+        };
+        add_filter('wp_insert_post_data', $block, 99, 2);
+
+        try {
+            $result = Plugin::instance()->migrateFilteredSource(true);
+        } finally {
+            remove_filter('wp_insert_post_data', $block, 99);
+        }
+
+        self::assertContains($bad->ID, $result['failed']);
+        self::assertNotContains($good->ID, $result['failed']);
+        self::assertNotContains($empty->ID, $result['ids'], 'Prázdný zdroj není legacy.');
+        self::assertSame(self::SOURCE, $this->raw($good->ID, 'post_content_filtered'));
+
+        // Opakované spuštění (jako po přerušení) selhaný příspěvek převede.
+        $retry = Plugin::instance()->migrateFilteredSource(true);
+        self::assertSame([], $retry['failed']);
+        self::assertSame(self::SOURCE, $this->raw($bad->ID, 'post_content_filtered'));
+    }
+
+    #[Test]
+    public function restoringLegacyRevisionConvertsParent(): void
+    {
+        $authorId = $this->actAsUntrustedAuthor();
+        $post = $this->createLegacyPost($authorId);
+
+        // Stará revize v původním formátu: zdroj v post_content.
+        $revisionId = wp_insert_post(wp_slash([
+            'post_title' => 'Stará revize',
+            'post_content' => self::SOURCE,
+            'post_content_filtered' => '',
+            'post_status' => 'inherit',
+            'post_type' => 'revision',
+            'post_parent' => $post->ID,
+            'post_author' => $authorId,
+        ]), true);
+        self::assertIsInt($revisionId);
+        $this->postIds[] = $revisionId;
+
+        Plugin::instance()->migrateFilteredSource(true);
+        $restored = wp_restore_post_revision($revisionId);
+        self::assertSame($post->ID, $restored);
+        self::assertSame(self::SOURCE, $this->raw($post->ID, 'post_content_filtered'));
+        $this->assertSafeHtml($this->raw($post->ID, 'post_content'));
+    }
+
+    #[Test]
+    public function publicSourceApiReadsSourceAndFailsClosed(): void
+    {
+        $authorId = $this->actAsUntrustedAuthor();
+        $texy = $this->createTexyPost($authorId);
+        $this->updateAsForm($texy->ID, ['post_content' => self::SOURCE]);
+        $plain = $this->createPlainPost($authorId);
+        $legacy = $this->createLegacyPost($authorId);
+
+        self::assertSame(self::SOURCE, \wp_texy_source($texy->ID));
+        self::assertSame(self::SOURCE, \wp_texy_source($legacy->ID));
+        self::assertNull(\wp_texy_source($plain->ID));
+        self::assertNull(\wp_texy_source(0));
+        self::assertNull(\wp_texy_source(-1));
+        self::assertNull(\wp_texy_source(999999999));
+    }
+
+    private function createLegacyPost(int $authorId): \WP_Post
+    {
+        $post = $this->createPlainPost($authorId);
+        update_post_meta($post->ID, '_wp_texy', 1);
+
+        global $wpdb;
+        $wpdb->update($wpdb->posts, [
+            'post_content' => self::SOURCE,
+            'post_content_filtered' => '',
+        ], ['ID' => $post->ID]);
+        clean_post_cache($post->ID);
+
+        return $post;
     }
 
     private function actAsUntrustedAuthor(): int

@@ -151,7 +151,7 @@ Příspěvek je označen metadatem `_wp_texy = 1`. Příspěvky bez tohoto pří
 
 Příznak je jediný zdroj pravdy pro render i pro vypnutí editorů. Ukládá se při každém uložení (i jako `0`), takže „chybí“ znamená starší obsah bez rozhodnutí, ne „není Texy“ s nejasným původem.
 
-Starší (legacy) příspěvek má příznak, prázdné `post_content_filtered` a zdroj stále v `post_content`. Dál se renderuje a převede se při příštím uložení, nebo hromadně přes `wp texy migrate-filtered` (bez `--apply` jen vypíše, co by převedl; převod je idempotentní). Do převodu pro něj platí staré riziko deaktivace a nouzový sanitizér.
+Starší (legacy) příspěvek má příznak, prázdné `post_content_filtered` a zdroj stále v `post_content`. Dál se renderuje a převede se při příštím uložení, nebo hromadně přes `wp texy migrate-filtered` (bez `--apply` jen vypíše, co by převedl; převod je idempotentní, takže přerušený běh se opakováním dokončí). Selhaný zápis příspěvek nepřeruší dávku: migrace ho nahlásí (`failed`, CLI varování), nechá legacy a příští běh ho zkusí znovu. Příspěvek s prázdným zdrojem legacy není. Staré revize v původním formátu se nepřevádějí hromadně; jejich obnovení rodiče převede stejně jako běžné uložení. Migrace běží jen pro aktuální web — na multisite se spouští pro každý web zvlášť (`wp --url=… texy migrate-filtered --apply`). Do převodu pro legacy příspěvek platí staré riziko deaktivace a nouzový sanitizér.
 
 Fallback HTML se přegeneruje při každém uložení a při `wp texy cache rebuild` (změna politiky, nastavení nebo práv autora). Mezi tím může být starší než aktuální politika, ale vždy je to HTML po `wp_kses_post()`, takže bezpečné; živý render vždy používá aktuální politiku.
 
@@ -161,7 +161,7 @@ WordPress při ukládání používá `wp_filter_post_kses` na `content_save_pre
 
 Pravidla uložení:
 
-- Ověřené uložení z klasického editoru (nonce vázaný na příspěvek, `edit_post`, Texy post typ, zaškrtnuté Texy): formulář posílá zdroj v `post_content`, store ho přesune do `post_content_filtered`. Ostatní filtry na `content_save_pre` běží pro ověřený příspěvek dvakrát (jednou v core, podruhé při obnovení zdroje bez KSES).
+- Ověřené uložení z klasického editoru (nonce vázaný na příspěvek, `edit_post`, Texy post typ, zaškrtnuté Texy): formulář posílá zdroj v `post_content`, store ho přesune do `post_content_filtered`. Kontrakt filtrů: na zdroj se uplatní `content_save_pre` právě jednou, bez KSES (store ho při obnovení zdroje dočasně odebere a vrátí, i při výjimce filtru), takže cizí plugin upravující zdroj přes `content_save_pre` se uplatní a ukázky kódu přežijí. Core tytéž filtry už spustil na příchozí `post_content`, ale ten výsledek se zahazuje a přehrání začíná z neosanitizované hodnoty formuláře — filtr s vedlejšími účinky tedy běží dvakrát, jeho transformace se zapíše jednou. `content_filtered_save_pre` se na zdroj neuplatní (core ho spustil na příchozí filtered pole, které store přepíše) a ostatní cesty uložení (REST `texy_source`, programatické) neuplatní na zdroj ani jeden z hooků.
 - Autosave ověřeného příspěvku nese zdroj stejně; revize nesou zdroj přes filtr `_wp_post_revision_fields` (jen pro Texy příspěvky — core drží výsledek filtru ve statické proměnné, takže store pole u ne-Texy příspěvků zase odebírá) a obnovení revize zdroj i fallback vrátí společně.
 - Jakékoli jiné uložení Texy příspěvku (Quick Edit, cron, import, REST úprava jen `content`, jiný plugin): uložený zdroj má přednost a fallback HTML se z něj přegeneruje. Neověřená úprava `post_content` se tedy přepíše, nikdy se tiše nepřevezme jako zdroj. Editorová integrace musí posílat zdroj formulářem nebo REST polem `texy_source`.
 - Ověřené odškrtnutí Texy vyčistí `post_content_filtered` a obsah formuláře zůstane pod core KSES — příspěvek se převede zpět na běžný.
@@ -234,6 +234,7 @@ Veřejné API je určeno pro další pluginy a integrace.
 wp_texy_policy( array $context = [] ): WpTexy\Policy
 wp_texy_effective_policy( int $post_id, int $saver_id ): WpTexy\Policy
 wp_texy_render( string $source, array $context = [] ): string
+wp_texy_source( int $post_id ): ?string
 wp_texy_config( array $context = [] ): array
 ```
 
@@ -255,6 +256,8 @@ $html = wp_texy_render(
 - `context` – `post` nebo `comment` pro výběr KSES whitelistu;
 - `locale` – locale pro typografii;
 - `render_config` – volitelná instance `WpTexy\RenderConfig`; bez ní se použije nastavení pluginu.
+
+`wp_texy_source()` vrací Texy zdroj příspěvku (filtered pole, u legacy příspěvku zdroj z `post_content`) pro serverové integrace, které nemají hádat, kde zdroj leží. Neplatné ID, neexistující a ne-Texy příspěvek i chyba vrací `null`, nikdy fallback HTML. Zdroj může obsahovat skryté poznámky (`/--comment`), takže oprávnění před zobrazením je na volajícím (REST pole proto vyžaduje `edit_post`). Zápis zdroje zůstává formuláři a REST poli, které společně přegenerují fallback i snapshot. Funkce je aditivní v rámci API verze 1, detekce přes `function_exists()`.
 
 API při chybě vrací escapovaný zdroj, nikdy surové HTML.
 
