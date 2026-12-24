@@ -4,7 +4,7 @@ Tags: texy, markup, typography, content, czech
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 8.4
-Stable tag: 0.1.0
+Stable tag: 0.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -119,7 +119,7 @@ For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it
 
 == Changelog ==
 
-= Unreleased =
+= 0.2.0 =
 * Changed: the Texy source now lives in `post_content_filtered` and `post_content` holds safe fallback HTML, so deactivation is no longer a security risk and search/RSS see finished HTML. Legacy posts convert on their next save or via `wp texy migrate-filtered [--apply]` (dry-run by default, idempotent). New REST field `texy_source` for editor integrations.
 * Fixed: revisions and autosaves keep the Texy source whole in `post_content_filtered`, so restoring a revision or previewing an autosave no longer loses HTML code samples.
 * Security: KSES is never disabled; only the Texy source in `post_content_filtered` is restored for Texy posts. Uninstall keeps the flag, snapshot and source; multisite uninstall cleans derived data on every site.

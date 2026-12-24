@@ -1,7 +1,7 @@
 # WP Texy! – Architektura
 
 - **Stav dokumentu:** platná architektonická specifikace
-- **Verze pluginu:** 0.1.0 (zatím nevydaná — bez tagu a GitHub Release; číslo příštího vydání je otevřené rozhodnutí)
+- **Verze pluginu:** 0.2.0 (připravená k vydání — tag a GitHub Release zatím nevytvořené)
 - **Veřejné API:** 1
 - **Minimální PHP:** 8.4
 - **Minimální WordPress:** 7.0
@@ -412,7 +412,7 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - M3: snapshot politiky, cache s otiskem, nastavení, WP-CLI, REST detail.
 - M4: výňatky, RSS výňatek, komentáře, popisy termínů, typografie ve feedech.
 - M5: `wp_texy_config()`, `post_id` se snapshottem, filtr `wp_texy_policy` (jen zúžení), filtr `wp_texy_grants`, registr `wp_texy_syntaxes`.
-- M6: integrační testy proti reálnému WordPressu, GitHub Actions CI (unit i integrační job) a release workflow; samotné vydání 0.1.0 zatím neproběhlo (bez tagu).
+- M6: integrační testy proti reálnému WordPressu, GitHub Actions CI (unit i integrační job) a release workflow; samotné vydání 0.2.0 zatím neproběhlo (bez tagu).
 
 ### Zbývá
 
