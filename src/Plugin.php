@@ -970,7 +970,7 @@ final class Plugin
      */
     public function texyEditorSettings(array $settings, string $editorId): array
     {
-        if ($editorId !== 'content' || !$this->isTexyEditorScreen()) {
+        if ($editorId !== 'content' || (!$this->isTexyEditorScreen() && !$this->isTexyCommentEditorScreen())) {
             return $settings;
         }
 
@@ -1943,7 +1943,30 @@ final class Plugin
             return false;
         }
 
-        return in_array($screen->post_type, $this->texyPostTypes(), true);
+        return in_array($screen->post_type ?? null, $this->texyPostTypes(), true);
+    }
+
+    /**
+     * Are we editing a comment while Texy comments are enabled?
+     *
+     * Core renders the comment form through wp_editor() with the same
+     * editor id ('content') as the post editor and with HTML QuickTags;
+     * those buttons would insert HTML into the Texy source, so the
+     * editor settings above strip them on this screen only.
+     */
+    private function isTexyCommentEditorScreen(): bool
+    {
+        if ($this->settings->get('comments') !== true || !function_exists('get_current_screen')) {
+            return false;
+        }
+
+        $screen = get_current_screen();
+
+        if ($screen === null) {
+            return false;
+        }
+
+        return ($screen->id ?? null) === 'comment' || ($screen->base ?? null) === 'comment';
     }
 
     private function locale(): string

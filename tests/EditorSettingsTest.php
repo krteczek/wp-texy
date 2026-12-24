@@ -71,6 +71,34 @@ final class EditorSettingsTest extends TestCase
     }
 
     #[Test]
+    public function commentEditorLosesHtmlQuicktagsWhenTexyCommentsEnabled(): void
+    {
+        \WpTexyStubs::$screen = (object) ['id' => 'comment', 'base' => 'comment', 'post_type' => ''];
+        $this->plugin->settings()->update(['comments' => true]);
+
+        try {
+            $settings = $this->plugin->texyEditorSettings(
+                ['tinymce' => false, 'quicktags' => ['buttons' => 'strong,em,link'], 'media_buttons' => false],
+                'content',
+            );
+
+            self::assertFalse($settings['quicktags']);
+        } finally {
+            $this->plugin->settings()->reset();
+        }
+    }
+
+    #[Test]
+    public function commentEditorKeepsQuicktagsWhenTexyCommentsDisabled(): void
+    {
+        \WpTexyStubs::$screen = (object) ['id' => 'comment', 'base' => 'comment', 'post_type' => ''];
+
+        $settings = $this->plugin->texyEditorSettings($this->defaults(), 'content');
+
+        self::assertSame($this->defaults(), $settings);
+    }
+
+    #[Test]
     public function richEditIsDisabledOnTexyScreen(): void
     {
         \WpTexyStubs::$screen = (object) ['post_type' => 'post'];

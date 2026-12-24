@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The comment edit screen no longer shows WordPress HTML QuickTags above the Texy source when Texy comments are enabled; core renders that form through `wp_editor()` with HTML buttons, which would insert markup into the source. With Texy comments off the screen is untouched.
 - REST typography filters are disconnected and restored around every dispatch that reaches a handler (`rest_request_before_callbacks`/`rest_request_after_callbacks` with a request stack), so `rest_do_request()`, batch sub-requests, embeds and handler errors no longer leave `wpautop`/`wptexturize` disconnected in a long-lived process, and a nested dispatch cannot restore them for the outer Texy request.
 - `wp texy migrate-filtered` reports posts whose conversion failed and continues with the rest of the batch; failed posts stay legacy and a re-run retries them.
 - The KSES bypass restore keeps the source slashed, as core expects in `wp_insert_post_data`: unslashing it in the filter made core's own unslash strip real backslashes, so a Texy code block's closing `\--` was stored as `--`.
