@@ -52,11 +52,11 @@ Release ZIPs already contain the production `vendor/` directory. When deploying 
 
 = Which WordPress versions are supported? =
 
-WordPress 7.x only. The minimum supported version is WordPress 7.0; the plugin is tested up to WordPress 7.2. Beta and RC builds of the 7.x series are accepted. WordPress 6.x and 8.x are refused at startup with an admin notice. While the plugin stays active, an emergency sanitizer still runs in that case, so stored Texy source is passed through the standard post KSES instead of being printed as raw HTML.
+WordPress 7.x only. The minimum supported version is WordPress 7.0; the plugin is tested up to WordPress 7.2. Beta and RC builds of the 7.x series are accepted. WordPress 6.x and 8.x are refused at startup with an admin notice. While the plugin stays active, an emergency sanitizer still runs in that case, so legacy Texy content and excerpts are passed through the standard post KSES instead of being printed as raw HTML.
 
 = What happens if I deactivate the plugin? =
 
-Deactivation is a security risk: Texy source is stored as post content and may contain HTML that was saved bypassing KSES, so without the plugin WordPress would print it as raw HTML. Do not deactivate WP Texy! on a site with Texy posts unless the content has been converted or sanitized first, or a must-use guard plugin sanitizes flagged posts while WP Texy! is inactive (a ready-made template ships in the source repository as `docs/deactivation-guard.md`; install it manually before deactivating). The same applies to deleting the plugin files manually. Uninstalling keeps the `_wp_texy` flag and the policy snapshot on purpose, so flagged posts stay identifiable; only settings and the rendered-HTML cache are deleted.
+Nothing dangerous. The Texy source is stored in `post_content_filtered`, which WordPress never prints, and `post_content` holds safe HTML rendered from the source and passed through `wp_kses_post()`. Without the plugin, WordPress prints that HTML. The only exception is a legacy post created before this storage model whose source still sits in `post_content`; convert those first with `wp texy migrate-filtered --apply` (without `--apply` it only lists them). Uninstalling keeps the `_wp_texy` flag, the policy snapshot and the source on purpose, so a reinstall finds them intact; only settings and the rendered-HTML cache are deleted.
 
 = Does it work with Gutenberg? =
 
@@ -64,7 +64,7 @@ The block editor is disabled for post types configured as Texy, because it would
 
 = Where is the content stored? =
 
-The Texy source is stored in `post_content`; the rendered HTML is cached in post meta (`_wp_texy_html`) together with its fingerprint in one record. The cache is invalidated by content, policy, settings, locale, engine or plugin version changes.
+The Texy source is stored in `post_content_filtered`; `post_content` holds safe fallback HTML with the `<!--more-->`/`<!--nextpage-->` markers kept, so teasers, pagination, search and RSS work with or without the plugin. While the plugin runs, output is rendered from the source under the current policy and cached in post meta (`_wp_texy_html`). An edit of `post_content` from outside (REST, WP-CLI, another plugin) is overwritten by HTML regenerated from the stored source — write the source through the editor or the REST field `texy_source` instead (reading it requires the `edit_post` capability; `content.raw` stays safe HTML).
 
 = What happens to posts that are not marked as Texy? =
 
@@ -118,9 +118,9 @@ For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it
 == Changelog ==
 
 = Unreleased =
-* Fixed: revisions and autosaves of a verified Texy post keep the source whole (the scoped KSES bypass also covers the `revision` post core saves for the verified parent), so restoring a revision or previewing an autosave no longer loses HTML code samples.
-* Fixed: the foreign `the_content` guard compares source hashes from a maintained index instead of scanning every flagged post's content on each call; the Plugins screen warns before deactivation when flagged posts exist.
-* Security: stored Texy source passed through `the_content` without `setup_postdata()` is sanitized when it exactly matches a flagged post; the save-time KSES bypass now applies only to the verified post, not the whole request; uninstall keeps the `_wp_texy` flag and policy snapshot so flagged posts stay identifiable, and multisite uninstall cleans derived data on every site.
+* Changed: the Texy source now lives in `post_content_filtered` and `post_content` holds safe fallback HTML, so deactivation is no longer a security risk and search/RSS see finished HTML. Legacy posts convert on their next save or via `wp texy migrate-filtered [--apply]` (dry-run by default, idempotent). New REST field `texy_source` for editor integrations.
+* Fixed: revisions and autosaves keep the Texy source whole in `post_content_filtered`, so restoring a revision or previewing an autosave no longer loses HTML code samples.
+* Security: KSES is never disabled; only the Texy source in `post_content_filtered` is restored for Texy posts. Uninstall keeps the flag, snapshot and source; multisite uninstall cleans derived data on every site.
 * Fixed: a snapshot disabling a custom syntax of a deactivated extension no longer breaks rendering; wildcard policy intersection keeps built-in syntaxes enabled by either side; malformed snapshot attribute lists read as the strictest policy; previews no longer write the render cache.
 * Fixed: startup now checks the PHP mbstring extension Texy requires (the release ZIP bundles `vendor/`, so Composer cannot check it on the target server); without it the plugin refuses to boot with an admin notice instead of rendering fallbacks.
 * Security: a programmatic save without a current user (cron, import) now narrows the policy snapshot as a guest saver, exactly as `wp_texy_effective_policy( $post_id, 0 )` reports; a trusted snapshot no longer survives a content change saved without a user.
@@ -133,7 +133,7 @@ For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it
 * Changed: user-facing strings are English in the source with a bundled Czech translation (settings, meta box, WP-CLI, startup notices), so the plugin can be translated on WordPress.org; Czech remains available out of the box; code comments are English as well.
 * Added: the `guest` profile includes code blocks (`FencedCode`, `Delimited` + `DelimitedCode`, `DelimitedPre`), so visitors can post escaped PHP/JavaScript/HTML examples in comments once comments are enabled; raw HTML stays forbidden for guests. Profile definition version bumped to 4.
 * Security: the policy snapshot is narrowed by the user saving changed content as well as by the post author, so an editor without `unfiltered_html` cannot store a script in a trusted post and have it rendered with the author's rights; a narrower snapshot is preserved across cache rebuilds and saves that do not change the content.
-* Security: when the plugin cannot boot (unsupported WordPress/PHP version or missing `vendor/`), an emergency sanitizer passes stored Texy content and excerpts through `wp_kses_post()` instead of printing the raw source. Deactivation remains a documented security risk.
+* Security: when the plugin cannot boot (unsupported WordPress/PHP version or missing `vendor/`), an emergency sanitizer passes legacy Texy content and excerpts through `wp_kses_post()` instead of printing the raw source.
 * Security: the KSES-to-Texy translator no longer copies `'tag' => true` verbatim (in WordPress it means "no attributes", in Texy "all attributes"), and untrusted authors can no longer write arbitrary `class`, `id`, `style` or `on*` attributes in raw HTML.
 * Security: a render pass enforces the class/style and URL policy on raw HTML attributes for every profile, including trusted — URL attributes Texy does not check itself (`poster`, `longdesc`, `data`, …) are validated, so `poster="javascript:…"` no longer passes; `on*` attributes and `srcdoc` are removed for non-trusted policies and `ping` for everyone. Cache format bumped to 6.
 * Security: content that cannot be derived from the stored Texy source is passed through `wp_kses_post()`, KSES is no longer disabled for `excerpt_save_pre`, and explicit Texy excerpts are sanitized in `get_the_excerpt()`.

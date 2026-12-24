@@ -16,9 +16,12 @@ defined('ABSPATH') || exit;
  * editors, the metabox, policy storage and the cache.
  *
  * Rules:
+ * - the Texy source lives in post_content_filtered, post_content holds
+ *   safe fallback HTML (see FilteredSourceStore); legacy posts with the
+ *   source still in post_content keep rendering until migrated,
  * - full rendering only on the single post view; archives get a text excerpt
  *   without raw Texy syntax (full archive rendering will come with the cache),
- * - KSES is bypassed only for a request that saves a flagged Texy source,
+ * - KSES is bypassed only for the filtered source field of a Texy post,
  * - the policy is stored with the post as a snapshot and rendering only reads
  *   it; the snapshot may only narrow the author's policy (see wp_texy_policy())
  *   and, when the content changes, it is narrowed by who saves the content
@@ -51,7 +54,7 @@ final class Plugin
 
     private Cache $cache;
 
-    private SourceHashIndex $sourceHashes;
+    private FilteredSourceStore $sourceStore;
 
     /** @var array<int, list<string>> Pages after the content_pagination filter, per post. */
     private array $paginationSnapshots = [];
@@ -75,14 +78,21 @@ final class Plugin
      */
     private bool $texyRendered = false;
 
-    /** Post ID whose save request verified the Texy nonce (KSES bypass scope). */
-    private int $ksesBypassPostId = 0;
+    /** Post ID whose save request verified the Texy nonce. */
+    private int $verifiedPostId = 0;
+
+    /** Whether that verified request marks the post as Texy. */
+    private bool $verifiedMarksTexy = false;
 
     private function __construct()
     {
         $this->settings = new Settings();
         $this->cache = new Cache();
-        $this->sourceHashes = new SourceHashIndex();
+        $this->sourceStore = new FilteredSourceStore(
+            fn (): int => $this->verifiedPostId,
+            fn (): bool => $this->verifiedMarksTexy,
+            fn (string $source, int $postId, int $authorId): string => $this->fallbackHtml($source, $postId, $authorId),
+        );
     }
 
     public static function boot(): void
@@ -114,7 +124,7 @@ final class Plugin
     {
         add_action('init', [$this, 'loadTextdomain']);
         add_action('init', [$this, 'maybeUpgrade'], 1);
-        add_action('init', [$this, 'maybeDisableKses'], 99);
+        add_action('init', [$this, 'verifySaveRequest'], 99);
         add_action('init', [$this, 'disableExtraTypographyFilters'], 99);
         add_action('plugins_loaded', [$this, 'announce']);
         add_action('wp', [$this, 'disableTypographyFilters'], 1);
@@ -137,10 +147,11 @@ final class Plugin
         add_action('add_meta_boxes', [$this, 'addMetaBox']);
         add_action('save_post', [$this, 'saveMetaBox'], 10, 3);
         add_action('save_post', [$this, 'ensurePolicyOnSave'], 20);
-        // After the metabox (flag) and policy handling: keeps the source
-        // hash index in line with content changes and unflagging.
-        add_action('save_post', [$this, 'syncSourceHashIndex'], 30);
-        add_action('deleted_post', [$this, 'forgetSourceHashIndex']);
+        $this->sourceStore->register();
+        add_action('rest_api_init', [$this, 'registerRestFields']);
+        foreach ($this->texyPostTypes() as $postType) {
+            add_filter('rest_pre_insert_' . $postType, [$this, 'restPreInsert'], 10, 2);
+        }
         add_filter('rest_pre_dispatch', [$this, 'restDisableTypography'], 10, 3);
         // Captures the actual result of WordPress transformations so the
         // origin check does not have to re-run foreign filters.
@@ -149,7 +160,6 @@ final class Plugin
 
         if (is_admin()) {
             (new SettingsPage($this, $this->settings, $this->cache))->register();
-            add_action('admin_notices', [$this, 'deactivationWarningNotice']);
         }
 
         if (defined('WP_CLI') && WP_CLI) {
@@ -181,6 +191,9 @@ final class Plugin
         }
 
         $this->cache->bumpEpoch();
+        // The foreign-content source hash index is obsolete: post_content
+        // now holds safe HTML, so there is no stored source to guard.
+        delete_option('wp_texy_source_hashes');
         update_option(self::VERSION_OPTION, WP_TEXY_VERSION, false);
     }
 
@@ -225,33 +238,32 @@ final class Plugin
 
     private function filterContentChecked(string $content): string
     {
-
         $post = get_post();
 
         if (!$post instanceof \WP_Post || !PostMeta::isTexy($post->ID)) {
-            // Another plugin may pass a Texy post's stored source through
-            // the_content without setup_postdata(), so the global post is
-            // not that post. The source bypassed KSES on save and must not
-            // leave as raw HTML. Only an exact match with a flagged post's
-            // stored source is sanitized; genuinely foreign content (widgets,
-            // blocks of a non-Texy post) stays untouched.
-            return $this->isFlaggedTexySource($content)
-                ? $this->sanitizeUnverifiedContent($content)
-                : $content;
+            // Foreign content, or a Texy post's fallback HTML passed
+            // without setup_postdata(): post_content is safe HTML now,
+            // so there is no stored source to guard here.
+            return $content;
         }
 
         // For a password-protected post WordPress sends the form to the
-        // filter, never the source. It must not be overwritten by rendering,
-        // or the content would leak.
+        // filter, never the content. It must not be overwritten by
+        // rendering, or the content would leak.
         if (post_password_required($post)) {
             return $content;
         }
 
-        if (!$this->matchesPostSource($content, $post)) {
-            // Unverified content must not pass as raw HTML: the Texy source
-            // may have bypassed KSES when saved. Let it go through the
-            // standard post KSES.
-            return $this->sanitizeUnverifiedContent($content);
+        $sourceSegment = $this->sourceSegmentFor($content, $post);
+
+        if ($sourceSegment === null) {
+            if ($this->isArchiveView() && $this->matchesArchiveContent(trim($content), $post)) {
+                $sourceSegment = FilteredSourceStore::sourceForPost($post);
+            } else {
+                // Unverified content must not pass as raw HTML. Let it go
+                // through the standard post KSES.
+                return $this->sanitizeUnverifiedContent($content);
+            }
         }
 
         $this->texyRendered = true;
@@ -261,10 +273,6 @@ final class Plugin
         $policy = $this->policyForPost($post);
 
         if ($this->isArchiveView()) {
-            // The excerpt is made from the post source, not from the teaser
-            // WordPress already extended with a “continue reading” link. The
-            // renderer renders only a bounded beginning of it and the result
-            // is cached.
             return $this->renderExcerptSafely(
                 $post->ID,
                 $this->archiveSource($post),
@@ -275,12 +283,12 @@ final class Plugin
             );
         }
 
-        // `$content` has already been split on <!--more--> and <!--nextpage-->.
-        // Rendering `$post->post_content` would discard both.
-        $source = $content;
+        // `$content` is a segment of the fallback HTML already split on
+        // <!--more--> and <!--nextpage-->; render the matching source
+        // segment so pagination and the teaser keep working.
+        $source = $sourceSegment;
 
         if (!_wp_texy_syntax_cache_usable()) {
-            // Without a custom syntax version the cache must not be used.
             return $this->renderSafely($source, $policy, $locale, $config);
         }
 
@@ -300,14 +308,78 @@ final class Plugin
         $html = $this->tryRender($source, $policy, $locale, $config);
 
         if ($html === null) {
-            // The error fallback is not cached as a success: a transient error
-            // must not stick permanently for this fingerprint.
             return Renderer::fallback($source);
         }
 
         $this->cachePut($post->ID, $fingerprint, $html);
 
         return $html;
+    }
+
+    /**
+     * The source segment matching a fallback-HTML segment WordPress
+     * passed to the_content, or null when the string cannot have come
+     * from this post's stored fallback HTML.
+     */
+    private function sourceSegmentFor(string $content, \WP_Post $post): ?string
+    {
+        $candidate = trim($content);
+
+        if ($candidate === '') {
+            return null;
+        }
+
+        foreach ($this->segmentPairs($post) as [$fallback, $source]) {
+            if ($candidate === trim($fallback)) {
+                return $source;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Pairs of fallback-HTML segment => source segment for every shape
+     * WordPress can produce from the stored post: whole content, pages
+     * after <!--nextpage-->, teaser/detail/noteaser after <!--more-->.
+     * For a legacy post fallback and source are the same string.
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    private function segmentPairs(\WP_Post $post): array
+    {
+        $source = FilteredSourceStore::sourceForPost($post);
+        $fallback = $post->post_content;
+        $sourcePages = $this->expectedPages($source, $post);
+        $fallbackPages = $this->expectedPages($fallback, $post);
+
+        if (count($sourcePages) !== count($fallbackPages)) {
+            return [[$fallback, $source]];
+        }
+
+        $pairs = [[$fallback, $source]];
+        $anchor = '<span id="more-' . $post->ID . '"></span>';
+
+        foreach ($sourcePages as $index => $sourcePage) {
+            $fallbackPage = $fallbackPages[$index];
+            $pairs[] = [$fallbackPage, $sourcePage];
+
+            foreach ($this->morePageVariants($fallbackPage) as $fallbackVariant) {
+                $fallbackMore = $this->splitMore($fallbackVariant);
+                $sourceMore = $this->splitMore($sourcePage);
+
+                if ($fallbackMore === null || $sourceMore === null) {
+                    continue;
+                }
+
+                $pairs[] = [$fallbackMore[0], $sourceMore[0]];
+                $pairs[] = [$fallbackMore[0] . $anchor . $fallbackMore[1], $sourceMore[0] . $anchor . $sourceMore[1]];
+                $pairs[] = [$anchor . $fallbackMore[1], $anchor . $sourceMore[1]];
+                $pairs[] = [$this->balanceTags($fallbackMore[0]), $sourceMore[0]];
+            }
+        }
+
+        return $pairs;
     }
 
     /**
@@ -370,9 +442,11 @@ final class Plugin
      */
     private function archiveSource(\WP_Post $post): string
     {
+        $source = FilteredSourceStore::sourceForPost($post);
+
         return function_exists('strip_shortcodes')
-            ? strip_shortcodes($post->post_content)
-            : $post->post_content;
+            ? strip_shortcodes($source)
+            : $source;
     }
 
     /**
@@ -387,38 +461,6 @@ final class Plugin
         }
 
         return $this->applyRemovedTexturize($content);
-    }
-
-    /**
-     * Is $content exactly the text WordPress produced from this post's source?
-     *
-     * Only a string that can arise from the stored source is verified. Known
-     * WordPress transformations (content_pagination, more/nextpage including
-     * block markers, force_balance_tags, the excerpt pipeline) are compared
-     * directly. Unknown content is not handed to Texy and filterContent()
-     * sanitizes it.
-     */
-    private function matchesPostSource(string $content, \WP_Post $post): bool
-    {
-        if ($post->post_content === '') {
-            return false;
-        }
-
-        $candidate = trim($content);
-
-        if ($candidate === '') {
-            return false;
-        }
-
-        if ($this->isExpectedSegment($candidate, $post)) {
-            return true;
-        }
-
-        if (!$this->isArchiveView()) {
-            return false;
-        }
-
-        return $this->matchesArchiveContent($candidate, $post);
     }
 
     /**
@@ -437,21 +479,7 @@ final class Plugin
 
         $teaser = $this->withoutTrailingMoreLink($candidate, $post->ID);
 
-        return $teaser !== null && $this->isExpectedSegment($teaser, $post);
-    }
-
-    /**
-     * Does $candidate match one of the shapes WordPress can produce from the source?
-     */
-    private function isExpectedSegment(string $candidate, \WP_Post $post): bool
-    {
-        foreach ($this->expectedSegments($post->post_content, $post) as $segment) {
-            if ($candidate === $segment) {
-                return true;
-            }
-        }
-
-        return false;
+        return $teaser !== null && $this->sourceSegmentFor($teaser, $post) !== null;
     }
 
     /**
@@ -470,40 +498,6 @@ final class Plugin
         }
 
         return trim($matches[1]);
-    }
-
-    /**
-     * Texts WordPress may pass to the the_content filter for this source.
-     * All are trimmed, just like the compared content.
-     *
-     * @return list<string>
-     */
-    private function expectedSegments(string $source, \WP_Post $post): array
-    {
-        $anchor = '<span id="more-' . $post->ID . '"></span>';
-
-        $segments = [$source]; // REST passes the whole source
-
-        foreach ($this->expectedPages($source, $post) as $page) {
-            $segments[] = $page;
-
-            foreach ($this->morePageVariants($page) as $pageVariant) {
-                $more = $this->splitMore($pageVariant);
-
-                if ($more === null) {
-                    continue;
-                }
-
-                [$teaser, $rest] = $more;
-
-                $segments[] = $teaser;
-                $segments[] = $teaser . $anchor . $rest;     // detail
-                $segments[] = $anchor . $rest;                // <!--noteaser-->
-                $segments[] = $this->balanceTags($teaser);   // archive without the link (wp_trim_excerpt)
-            }
-        }
-
-        return $this->normalizeSegments($this->withExcerptVariants($segments));
     }
 
     /**
@@ -623,40 +617,6 @@ final class Plugin
     }
 
     /**
-     * Excerpt pipeline variants: strip_shortcodes() → excerpt_remove_blocks()
-     * → excerpt_remove_footnotes().
-     *
-     * @param list<string> $segments
-     * @return list<string>
-     */
-    private function withExcerptVariants(array $segments): array
-    {
-        $variants = [];
-
-        foreach ($segments as $segment) {
-            $variants[] = $segment;
-
-            if (!function_exists('strip_shortcodes')) {
-                continue;
-            }
-
-            $current = strip_shortcodes($segment);
-            $variants[] = $current;
-
-            if (function_exists('excerpt_remove_blocks')) {
-                $current = excerpt_remove_blocks($current);
-                $variants[] = $current;
-
-                if (function_exists('excerpt_remove_footnotes')) {
-                    $variants[] = excerpt_remove_footnotes($current);
-                }
-            }
-        }
-
-        return $variants;
-    }
-
-    /**
      * @param list<string> $segments
      * @return list<string>
      */
@@ -687,102 +647,6 @@ final class Plugin
         }
 
         return Renderer::fallback($content);
-    }
-
-    /**
-     * Is $content exactly the stored source of some flagged Texy post?
-     *
-     * Used only when the global post is not a Texy post (foreign
-     * the_content call without setup_postdata()). Segments produced by
-     * <!--more-->/<!--nextpage--> splitting are not matched here — without
-     * the post identity they cannot be told apart from foreign HTML, so
-     * callers must setup_postdata() for those; the full stored source,
-     * which is what a related-posts plugin passes, is covered. Content
-     * without markup cannot carry raw HTML and skips the lookup.
-     */
-    private function isFlaggedTexySource(string $content): bool
-    {
-        if (!str_contains($content, '<')) {
-            return false;
-        }
-
-        // Hash comparison against the maintained index; comparing the
-        // candidate with every flagged post's post_content was an
-        // unindexed LONGTEXT scan on every foreign the_content call.
-        return $this->sourceHashes->contains($content);
-    }
-
-    public function syncSourceHashIndex(int $postId): void
-    {
-        try {
-            $this->sourceHashes->sync($postId);
-        } catch (Throwable $error) {
-            // Saving a post must not fail because of the index; a missing
-            // entry only narrows the foreign-source guard until the next
-            // save or rebuild.
-            $this->logRenderError($error);
-        }
-    }
-
-    public function forgetSourceHashIndex(int $postId): void
-    {
-        try {
-            $this->sourceHashes->forget($postId);
-        } catch (Throwable $error) {
-            $this->logRenderError($error);
-        }
-    }
-
-    /**
-     * Warns on the Plugins screen — the last place the admin sees before
-     * deactivating. A notice after deactivation cannot work: the plugin's
-     * code no longer runs, so a deactivation hook plus transient would
-     * never be rendered. The warning therefore shows while the plugin is
-     * still active, only where deactivation happens, and only when
-     * flagged posts actually exist.
-     */
-    public function deactivationWarningNotice(): void
-    {
-        if (!current_user_can('activate_plugins')) {
-            return;
-        }
-
-        $screen = function_exists('get_current_screen') ? get_current_screen() : null;
-
-        if (!is_object($screen) || !isset($screen->id)
-            || !in_array($screen->id, ['plugins', 'plugins-network'], true)
-        ) {
-            return;
-        }
-
-        $flagged = get_posts([
-            'post_type' => 'any',
-            'post_status' => 'any',
-            'numberposts' => 1,
-            'fields' => 'ids',
-            'meta_key' => PostMeta::FLAG,
-            'meta_value' => '1',
-        ]);
-
-        if ($flagged === []) {
-            return;
-        }
-
-        $guide = sprintf(
-            '<a href="%s">docs/deactivation-guard.md</a>',
-            esc_url(plugins_url('docs/deactivation-guard.md', WP_TEXY_FILE)),
-        );
-
-        printf(
-            '<div class="notice notice-warning"><p>%s</p></div>',
-            sprintf(
-                esc_html__(
-                    'WP Texy! posts store Texy source that may contain HTML saved bypassing KSES. Before deactivating WP Texy!, convert or sanitize those posts, or install the must-use guard described in %s; otherwise WordPress will print the source as raw HTML.',
-                    'wp-texy',
-                ),
-                $guide,
-            ),
-        );
     }
 
     private function isPreview(): bool
@@ -1181,40 +1045,33 @@ final class Plugin
     }
 
     /**
-     * KSES would strip HTML inside the Texy source in post_content (code
-     * samples). It is bypassed only for content_save_pre in a request with a
-     * valid nonce that saves a Texy source. The excerpt stays under KSES; it
-     * is read via get_the_excerpt (embeds, REST, templates) and therefore
-     * must not be stored as raw HTML.
+     * Verifies a classic-editor save request (metabox nonce bound to the
+     * post, edit_post capability, Texy post type) and remembers whether
+     * it marks the post as Texy. FilteredSourceStore uses this to tell a
+     * form save (source arrives in post_content) from every other save
+     * (stored source wins). KSES itself is never disabled: core filters
+     * both fields and the store restores only the filtered source of a
+     * Texy post, a field core never prints.
      */
-    public function maybeDisableKses(): void
+    public function verifySaveRequest(): void
     {
-        $postId = $this->requestMarksTexyPostId();
-
-        if ($postId <= 0) {
-            return;
-        }
-
-        $this->ksesBypassPostId = $postId;
-
-        // content_save_pre receives only the field value, never the post
-        // identity, so removing wp_filter_post_kses there would disable
-        // KSES for every post saved in this request. Instead KSES runs as
-        // core intends and wp_insert_post_data — which knows the post —
-        // restores the verified Texy post's source afterwards.
-        add_filter('wp_insert_post_data', [$this, 'filterInsertPostData'], 10, 4);
+        [$postId, $marksTexy] = $this->requestTexySave();
+        $this->verifiedPostId = $postId;
+        $this->verifiedMarksTexy = $marksTexy;
     }
 
     /**
-     * Restore the Texy source of the verified post after KSES ran on it.
-     * Any other post saved in the same request keeps core KSES filtering.
-     *
-     * Core saves revisions and autosaves of the verified post through
-     * wp_insert_post() as a `revision` post with its own ID and the
-     * verified post in post_parent; those must keep the source whole too,
-     * or restoring a revision (or previewing an autosave) loses the HTML
-     * code samples KSES stripped. A revision of any other parent does not
-     * qualify, so the bypass stays bound to the verified post.
+     * Backwards-compatible name; the request verification above is what
+     * used to scope the KSES bypass.
+     */
+    public function maybeDisableKses(): void
+    {
+        $this->verifySaveRequest();
+    }
+
+    /**
+     * Delegates to FilteredSourceStore; kept public for tests and as the
+     * single wp_insert_post_data entry point of the plugin.
      *
      * @param array<string, mixed> $data
      * @param array<string, mixed> $postarr
@@ -1227,50 +1084,199 @@ final class Plugin
         array $unsanitizedPostarr = [],
         bool $update = false,
     ): array {
-        $postId = isset($postarr['ID']) && is_numeric($postarr['ID']) ? (int) $postarr['ID'] : 0;
-        $isVerifiedPost = $postId > 0 && $postId === $this->ksesBypassPostId;
-        $isVerifiedRevision = ($data['post_type'] ?? null) === 'revision'
-            && isset($data['post_parent'])
-            && is_numeric($data['post_parent'])
-            && (int) $data['post_parent'] === $this->ksesBypassPostId
-            && $this->ksesBypassPostId > 0;
+        return $this->sourceStore->filterInsertPostData($data, $postarr, $unsanitizedPostarr, $update);
+    }
 
-        if (
-            (!$isVerifiedPost && !$isVerifiedRevision)
-            || !isset($unsanitizedPostarr['post_content'])
-            || !is_string($unsanitizedPostarr['post_content'])
-        ) {
-            return $data;
+    /**
+     * Safe fallback HTML stored in post_content: the source rendered
+     * under the post policy, passed through wp_kses_post(), with the
+     * <!--more-->/<!--nextpage--> markers reinserted between segments
+     * so WordPress pagination and teasers keep working without the
+     * plugin. KSES runs per segment because it would strip the markers.
+     */
+    public function fallbackHtml(string $source, int $postId, int $authorId): string
+    {
+        if ($source === '') {
+            return '';
         }
 
-        // wp_insert_post() input is slashed and $data is unslashed. Re-run
-        // content_save_pre without KSES so other plugins' filters still
-        // apply to the source exactly as they did before. Note this runs
-        // those filters a second time for the verified post (core already
-        // ran them before wp_insert_post_data); a filter with side effects
-        // beyond transforming the value will see the save twice.
-        $content = wp_unslash($unsanitizedPostarr['post_content']);
-        $ksesPriority = has_filter('content_save_pre', 'wp_filter_post_kses');
+        $post = $postId > 0 ? get_post($postId) : null;
+        $policy = $post instanceof \WP_Post
+            ? $this->policyForPost($post)
+            : wp_texy_policy(['author_id' => $authorId]);
+        $locale = $this->locale();
+        $config = $this->settings->renderConfig();
 
-        if ($ksesPriority !== false) {
-            remove_filter('content_save_pre', 'wp_filter_post_kses', $ksesPriority);
+        $parts = preg_split(
+            '/(<!--\s*(?:more(?:\s[^>]*)?|nextpage|noteaser)\s*-->|<!--\s*\/?wp:(?:more|nextpage)(?:\s[^>]*)?-->)/',
+            $source,
+            -1,
+            PREG_SPLIT_DELIM_CAPTURE,
+        );
+
+        if (!is_array($parts)) {
+            $parts = [$source];
         }
 
-        try {
-            $filtered = apply_filters('content_save_pre', wp_slash($content));
-        } finally {
-            if ($ksesPriority !== false) {
-                add_filter('content_save_pre', 'wp_filter_post_kses', $ksesPriority);
+        $html = '';
+
+        foreach ($parts as $part) {
+            if (preg_match('/^<!--\s*(?:more|nextpage|noteaser)\b/', $part) === 1
+                || preg_match('/^<!--\s*\/?wp:(?:more|nextpage)\b/', $part) === 1
+            ) {
+                $html .= $part;
+                continue;
+            }
+
+            if (trim($part) === '') {
+                continue;
+            }
+
+            $rendered = $this->renderSafely($part, $policy, $locale, $config);
+            $html .= function_exists('wp_kses_post') ? wp_kses_post($rendered) : $rendered;
+        }
+
+        return $html;
+    }
+
+    /**
+     * REST field with the Texy source. Reading it requires edit_post on
+     * the post (the source may contain hidden notes); writing goes
+     * through restPreInsert(), so content.raw stays safe HTML and an
+     * editor integration never has to guess where the source lives.
+     */
+    public function registerRestFields(): void
+    {
+        foreach ($this->texyPostTypes() as $postType) {
+            if (!register_rest_field($postType, 'texy_source', [
+                'get_callback' => function (array $object): ?string {
+                    $postId = isset($object['id']) && is_numeric($object['id']) ? (int) $object['id'] : 0;
+                    $post = $postId > 0 ? get_post($postId) : null;
+
+                    if (!$post instanceof \WP_Post || !PostMeta::isTexy($postId)
+                        || !current_user_can('edit_post', $postId)
+                    ) {
+                        return null;
+                    }
+
+                    return FilteredSourceStore::sourceForPost($post);
+                },
+                'update_callback' => static fn (): bool => true,
+                'schema' => [
+                    'description' => __('Texy! source of the post.', 'wp-texy'),
+                    'type' => ['string', 'null'],
+                    'context' => ['view', 'edit'],
+                ],
+            ])) {
+                continue;
+            }
+        }
+    }
+
+    /**
+     * A REST create/update carrying texy_source: the source goes to the
+     * filtered field, the post is flagged, and post_content becomes the
+     * safe fallback HTML. This also covers a brand-new post without an
+     * ID yet. A REST update of a Texy post without texy_source keeps the
+     * stored source (FilteredSourceStore regenerates the fallback).
+     */
+    public function restPreInsert(mixed $preparedPost, mixed $request): mixed
+    {
+        if (!is_object($preparedPost) || !$request instanceof \WP_REST_Request) {
+            return $preparedPost;
+        }
+
+        if (!$request->has_param('texy_source')) {
+            return $preparedPost;
+        }
+
+        $source = $request->get_param('texy_source');
+
+        if (!is_string($source)) {
+            return $preparedPost;
+        }
+
+        $postId = isset($preparedPost->ID) && is_numeric($preparedPost->ID) ? (int) $preparedPost->ID : 0;
+        $authorId = isset($preparedPost->post_author) && is_numeric($preparedPost->post_author)
+            ? (int) $preparedPost->post_author
+            : (function_exists('get_current_user_id') ? (int) get_current_user_id() : 0);
+
+        /** @var \stdClass $prepared */
+        $prepared = $preparedPost;
+        $prepared->post_content_filtered = $source;
+        $prepared->post_content = $this->fallbackHtml($source, $postId, $authorId);
+
+        $meta = isset($prepared->meta_input) && is_array($prepared->meta_input)
+            ? $prepared->meta_input
+            : [];
+        $meta[PostMeta::FLAG] = 1;
+        $prepared->meta_input = $meta;
+
+        return $preparedPost;
+    }
+
+    /**
+     * Legacy flagged posts whose source still sits in post_content.
+     *
+     * @return list<int>
+     */
+    public function legacyPostIds(): array
+    {
+        $ids = [];
+
+        foreach ($this->cache->texyPostIds() as $postId) {
+            $post = get_post($postId);
+
+            if ($post instanceof \WP_Post && FilteredSourceStore::isLegacy($post)) {
+                $ids[] = $postId;
             }
         }
 
-        // $data is slashed at this point and core unslashes it after the
-        // filter, so the restored source must stay slashed; unslashing it
-        // here would make core strip real backslashes (e.g. the \-- closing
-        // a Texy code block) on its second unslash.
-        $data['post_content'] = is_string($filtered) ? $filtered : wp_slash($content);
+        return $ids;
+    }
 
-        return $data;
+    /**
+     * Converts legacy posts to the filtered-source format. Idempotent:
+     * already converted posts are skipped, so re-running is a no-op.
+     * Without $apply nothing is written (dry-run).
+     *
+     * @return array{ids: list<int>, converted: int}
+     */
+    public function migrateFilteredSource(bool $apply): array
+    {
+        $ids = $this->legacyPostIds();
+        $converted = 0;
+
+        if ($apply) {
+            foreach ($ids as $postId) {
+                $post = get_post($postId);
+
+                if (!$post instanceof \WP_Post) {
+                    continue;
+                }
+
+                // Saving the legacy content back through wp_update_post
+                // lets FilteredSourceStore move it to the filtered field
+                // and regenerate the fallback HTML, exactly like the
+                // next regular save would.
+                $updated = wp_update_post(wp_slash([
+                    'ID' => $postId,
+                    'post_content' => $post->post_content,
+                ]));
+
+                if ($updated === 0) {
+                    continue;
+                }
+
+                $after = get_post($postId);
+
+                if ($after instanceof \WP_Post && !FilteredSourceStore::isLegacy($after)) {
+                    $converted++;
+                }
+            }
+        }
+
+        return ['ids' => $ids, 'converted' => $converted];
     }
 
     public function addMetaBox(): void
@@ -1421,14 +1427,14 @@ final class Plugin
 
         $locale = $this->locale();
         $config = $this->settings->renderConfig();
-        $source = $post->post_content;
+        $source = FilteredSourceStore::sourceForPost($post);
 
         $authorPolicy = wp_texy_policy(['author_id' => (int) $post->post_author]);
         $stored = PolicyStore::forPost($postId);
-        $contentHash = PolicyStore::contentHash($post->post_content, $post->post_excerpt);
+        $contentHash = PolicyStore::contentHash($source, $post->post_excerpt);
         $storedHash = PolicyStore::hashForPost($postId);
         $contentChanged = $storedHash !== null
-            && !PolicyStore::contentHashMatches($storedHash, $post->post_content, $post->post_excerpt);
+            && !PolicyStore::contentHashMatches($storedHash, $source, $post->post_excerpt);
         $saverId = function_exists('get_current_user_id') ? (int) get_current_user_id() : 0;
 
         if ($fromSave && ($stored === null || $contentChanged)) {
@@ -1476,6 +1482,13 @@ final class Plugin
         // warming can fail.
         $snapshotStored = true;
 
+        // The fallback HTML in post_content must follow the snapshot
+        // just stored (the insert-time fallback used the previous one),
+        // and a cache rebuild refreshes it after policy/settings
+        // changes. Legacy posts are left alone until migrated: their
+        // post_content still is the source.
+        $this->refreshFallbackHtml($post, $source);
+
         // The cache is warmed under the policy the render will actually use.
         $policy = $this->policyForPost($post);
 
@@ -1509,6 +1522,36 @@ final class Plugin
         }
 
         return $this->cachePut($postId, $fingerprint, $html);
+    }
+
+    /**
+     * Rewrites post_content with fresh fallback HTML when it differs.
+     * Direct DB write: wp_update_post would re-enter the save pipeline
+     * (and this method) for a derived value.
+     */
+    private function refreshFallbackHtml(\WP_Post $post, string $source): void
+    {
+        if ($post->post_content_filtered === '') {
+            return;
+        }
+
+        $fallback = $this->fallbackHtml($source, $post->ID, (int) $post->post_author);
+
+        if ($fallback === $post->post_content) {
+            return;
+        }
+
+        global $wpdb;
+
+        if (!$wpdb instanceof \wpdb) {
+            return;
+        }
+
+        $wpdb->update($wpdb->posts, ['post_content' => $fallback], ['ID' => $post->ID]);
+
+        if (function_exists('clean_post_cache')) {
+            clean_post_cache($post->ID);
+        }
     }
 
     /**
@@ -1762,21 +1805,22 @@ final class Plugin
     }
 
     /**
-     * Post ID of a save request that marks Texy and verifies the nonce, or 0.
+     * A verified classic-editor save request: [post ID, marks Texy].
+     * The nonce is bound to the post; without an ID it cannot be
+     * verified. An unchecked checkbox is a verified request too (it
+     * converts the post back to plain), so the checkbox value is read
+     * only after the nonce passes.
+     *
+     * @return array{0: int, 1: bool}
      */
-    private function requestMarksTexyPostId(): int
+    private function requestTexySave(): array
     {
-        if (!isset($_POST['_wp_texy']) || $_POST['_wp_texy'] !== '1') {
-            return 0;
-        }
-
         $postId = isset($_POST['post_ID']) && is_string($_POST['post_ID'])
             ? (int) $_POST['post_ID']
             : 0;
 
-        // The nonce is bound to a specific post; without an ID it cannot be verified.
         if ($postId <= 0 || !current_user_can('edit_post', $postId)) {
-            return 0;
+            return [0, false];
         }
 
         $post = get_post($postId);
@@ -1785,16 +1829,18 @@ final class Plugin
             !$post instanceof \WP_Post
             || !in_array($post->post_type, $this->texyPostTypes(), true)
         ) {
-            return 0;
+            return [0, false];
         }
 
         $nonce = isset($_POST['wp_texy_nonce']) && is_string($_POST['wp_texy_nonce'])
             ? $_POST['wp_texy_nonce']
             : '';
 
-        return $nonce !== '' && wp_verify_nonce($nonce, 'wp_texy_save_' . $postId) !== false
-            ? $postId
-            : 0;
+        if ($nonce === '' || wp_verify_nonce($nonce, 'wp_texy_save_' . $postId) === false) {
+            return [0, false];
+        }
+
+        return [$postId, isset($_POST['_wp_texy']) && $_POST['_wp_texy'] === '1'];
     }
 
     private function isArchiveView(): bool

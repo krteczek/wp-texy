@@ -10,8 +10,9 @@ use WpTexy\Plugin;
 use WpTexy\PostMeta;
 
 /**
- * KSES se smí vypnout jen pro obsah Texy příspěvku, který se opravdu ukládá.
- * Excerpt zůstává pod KSES kvůli bezpečnému čtení v embedu a API.
+ * Zdroj žije v post_content_filtered, post_content je bezpečné HTML.
+ * KSES se nevypíná; store obnoví jen zdroj Texy příspěvku. Excerpt
+ * zůstává pod KSES kvůli bezpečnému čtení v embedu a API.
  */
 final class PluginKsesTest extends TestCase
 {
@@ -62,7 +63,7 @@ final class PluginKsesTest extends TestCase
     }
 
     #[Test]
-    public function ksesIsDisabledOnlyForContentNotExcerpt(): void
+    public function verifiedRequestDoesNotDisableKses(): void
     {
         $this->post('post');
         $_POST = [
@@ -74,9 +75,8 @@ final class PluginKsesTest extends TestCase
 
         $this->plugin->maybeDisableKses();
 
-        // KSES se neodstraňuje; bypass běží přes wp_insert_post_data.
+        // KSES se neodstraňuje; zdroj řeší wp_insert_post_data store.
         self::assertSame([], \WpTexyStubs::$removedFilters);
-        self::assertArrayHasKey('wp_insert_post_data', \WpTexyStubs::$filters);
     }
 
     #[Test]
@@ -93,19 +93,17 @@ final class PluginKsesTest extends TestCase
         $this->plugin->maybeDisableKses();
 
         $source = "Kod <script>alert(1)</script>\n\\--";
-        $data = ['post_content' => 'Kod alert(1)'];
-        // Ověřený příspěvek dostane zdroj zpět, jiný příspěvek v témže
-        // požadavku zůstává po KSES.
+        $data = ['post_content' => 'Kod alert(1)', 'post_author' => 1];
+        // Ověřený příspěvek: zdroj do post_content_filtered (slashovaný,
+        // core po filtru unslashuje), post_content bezpečné HTML.
         $restored = $this->plugin->filterInsertPostData(
             $data,
             ['ID' => 10],
             ['post_content' => addslashes($source)],
             true,
         );
-        // $data je ve filtru slashované, core ho po filtru unslashuje;
-        // obnovený zdroj proto musí zůstat slashovaný, jinak core
-        // druhé unslashování smaže skutečné zpětné lomítko (\--).
-        self::assertSame(addslashes($source), $restored['post_content']);
+        self::assertSame(addslashes($source), $restored['post_content_filtered']);
+        self::assertStringNotContainsString('<script>', stripslashes($restored['post_content']));
         self::assertSame(
             $data,
             $this->plugin->filterInsertPostData(
@@ -141,18 +139,17 @@ final class PluginKsesTest extends TestCase
             'post_parent' => 10,
         ];
 
-        // Revize/autosave ověřeného příspěvku (jiné ID, rodič v post_parent)
-        // drží zdroj celý.
+        // Autosave ověřeného příspěvku drží zdroj celý ve filtered poli.
+        $autosave = $data;
+        $autosave['post_name'] = '10-autosave-v1';
         $restored = $this->plugin->filterInsertPostData(
-            $data,
+            $autosave,
             ['ID' => 0, 'post_type' => 'revision', 'post_parent' => 10],
             ['post_content' => addslashes($source)],
             false,
         );
-        // $data je ve filtru slashované, core ho po filtru unslashuje;
-        // obnovený zdroj proto musí zůstat slashovaný, jinak core
-        // druhé unslashování smaže skutečné zpětné lomítko (\--).
-        self::assertSame(addslashes($source), $restored['post_content']);
+        self::assertSame(addslashes($source), $restored['post_content_filtered']);
+        self::assertStringNotContainsString('<script>', stripslashes($restored['post_content']));
 
         // Revize cizího příspěvku bypass nedostane.
         $foreign = $data;

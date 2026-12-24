@@ -103,8 +103,10 @@ final class Requirements
     /**
      * Emergency protection of stored Texy content when the plugin cannot boot.
      *
-     * Texy source is stored with KSES bypassed, so without the plugin
-     * WordPress would output it as raw HTML (stored XSS). While the plugin
+     * Migrated posts are safe without the plugin (source in
+     * post_content_filtered, safe HTML in post_content), but a legacy
+     * post may still carry the KSES-bypassing source in post_content,
+     * and the explicit excerpt is still a Texy source. While the plugin
      * is active, even when the requirements are not met we therefore
      * register a minimal sanitizer: the content of posts flagged
      * `_wp_texy = 1` goes through the standard post KSES, and so does the
@@ -113,9 +115,6 @@ final class Requirements
      * profile escapes it as well; without the plugin, a comment by a user
      * with `unfiltered_html` would pass through as raw HTML). The rest of
      * the plugin is not loaded.
-     *
-     * Plugin deactivation cannot be handled this way; it is documented
-     * as a security risk in the readme.
      */
     public static function registerEmergencySanitizer(): void
     {

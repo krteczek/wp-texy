@@ -272,6 +272,16 @@ class wpdb
     {
         return null;
     }
+
+    /**
+     * @phpstan-impure
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $where
+     */
+    public function update(string $table, array $data, array $where): int|false
+    {
+        return false;
+    }
 }
 
 function is_home(): bool
@@ -440,6 +450,10 @@ class WP_CLI
     {
     }
 
+    public static function log(string $message): void
+    {
+    }
+
     public static function error(string $message): void
     {
     }
@@ -450,6 +464,16 @@ class WP_REST_Request
     public function get_route(): string
     {
         return '';
+    }
+
+    public function has_param(string $key): bool
+    {
+        return false;
+    }
+
+    public function get_param(string $key): mixed
+    {
+        return null;
     }
 }
 
@@ -481,4 +505,23 @@ class WP_Post
 class WP_Screen
 {
     public string $post_type = '';
+}
+
+/**
+ * @param string|list<string> $object_type
+ * @param array<string, mixed> $args
+ */
+function register_rest_field(string|array $object_type, string $attribute, array $args = []): bool
+{
+    return true;
+}
+
+function clean_post_cache(int $post_id): void
+{
+}
+
+/** @param array<string, mixed> $postarr */
+function wp_update_post(array $postarr, bool $wpError = false): int
+{
+    return 0;
 }

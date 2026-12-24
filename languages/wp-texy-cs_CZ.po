@@ -163,9 +163,31 @@ msgid "The plugin requires the PHP mbstring extension. Enable ext-mbstring on th
 msgstr "Plugin vyžaduje PHP rozšíření mbstring. Povolte na tomto serveru ext-mbstring."
 
 #: src/Admin/SettingsPage.php
-msgid "Removing a post type does not unflag existing Texy posts: they keep rendering as Texy, but the block editor and KSES apply again when they are edited, which can damage the Texy source. Convert or delete such posts before removing their type."
-msgstr "Odebrání typu příspěvku nezruší označení existujících Texy příspěvků: dál se vykreslují jako Texy, ale při editaci se na ně znovu uplatní blokový editor a KSES, což může poškodit Texy zdroj. Takové příspěvky před odebráním typu převeďte nebo smažte."
+msgid "Removing a post type does not unflag existing Texy posts: they keep rendering as Texy, but the block editor returns for them and edits of the fallback HTML are overwritten from the stored source. Convert or delete such posts before removing their type."
+msgstr "Odebrání typu obsahu existující Texy příspěvky neodflaguje: dál se renderují jako Texy, ale vrátí se pro ně blokový editor a úpravy fallback HTML se přepíšou z uloženého zdroje. Před odebráním typu takové příspěvky převeďte nebo smažte."
+
+#: src/FilteredSourceStore.php
+msgid "Texy! source"
+msgstr "Zdroj Texy!"
 
 #: src/Plugin.php
-msgid "WP Texy! posts store Texy source that may contain HTML saved bypassing KSES. Before deactivating WP Texy!, convert or sanitize those posts, or install the must-use guard described in %s; otherwise WordPress will print the source as raw HTML."
-msgstr "Příspěvky WP Texy! ukládají Texy zdroj, který může obsahovat HTML uložené s obejitím KSES. Před deaktivací WP Texy! tyto příspěvky převeďte nebo sanitizujte, případně nainstalujte must-use strážce popsaného v %s; jinak WordPress zdroj vypíše jako surové HTML."
+msgid "Texy! source of the post."
+msgstr "Zdroj příspěvku v Texy!"
+
+#: src/Cli.php
+msgid "Legacy Texy post: %d"
+msgstr "Starší Texy příspěvek: %d"
+
+#: src/Cli.php
+msgid "Converted %d post."
+msgid_plural "Converted %d posts."
+msgstr[0] "Převeden %d příspěvek."
+msgstr[1] "Převedeny %d příspěvky."
+msgstr[2] "Převedeno %d příspěvků."
+
+#: src/Cli.php
+msgid "%d legacy post would be converted. Re-run with --apply to convert."
+msgid_plural "%d legacy posts would be converted. Re-run with --apply to convert."
+msgstr[0] "%d starší příspěvek by byl převeden. Pro převod spusťte znovu s --apply."
+msgstr[1] "%d starší příspěvky by byly převedeny. Pro převod spusťte znovu s --apply."
+msgstr[2] "%d starších příspěvků by bylo převedeno. Pro převod spusťte znovu s --apply."

@@ -33,6 +33,10 @@ if (!class_exists('WP_Post')) {
 
         public string $post_content = '';
 
+        public string $post_content_filtered = '';
+
+        public int $post_parent = 0;
+
         public string $post_excerpt = '';
 
         public string $post_type = 'post';
@@ -564,4 +568,26 @@ function wp_slash(mixed $value): mixed
 function wp_unslash(mixed $value): mixed
 {
     return is_string($value) ? stripslashes($value) : $value;
+}
+
+function get_post_field(string $field, mixed $post = null, string $context = 'display'): mixed
+{
+    $post = get_post($post);
+
+    return $post instanceof WP_Post ? ($post->$field ?? '') : '';
+}
+
+function register_rest_field(string|array $object_type, string $attribute, array $args = []): bool
+{
+    WpTexyStubs::$filters['rest_field:' . $attribute][] = [
+        'callback' => $args,
+        'priority' => 10,
+        'accepted' => 1,
+    ];
+
+    return true;
+}
+
+function clean_post_cache(int $post_id): void
+{
 }

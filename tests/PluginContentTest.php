@@ -122,25 +122,19 @@ final class PluginContentTest extends TestCase
     }
 
     #[Test]
-    public function foreignTexySourceWithoutSetupPostdataIsSanitized(): void
+    public function foreignFallbackHtmlWithoutSetupPostdataIsUntouched(): void
     {
-        // Globální příspěvek není Texy; jiný plugin předá uložený zdroj
-        // Texy příspěvku přímo do the_content bez setup_postdata().
+        // Globální příspěvek není Texy; jiný plugin předá fallback HTML
+        // Texy příspěvku do the_content bez setup_postdata(). post_content
+        // je bezpečné HTML, takže guard ani index hashů nejsou potřeba.
         $post = new \WP_Post();
         $post->ID = 20;
         $post->post_author = 1;
         $post->post_content = 'Bezpecny obsah.';
         \WpTexyStubs::$post = $post;
 
-        $source = "**Uvod**\n\n<script>alert(2)</script>";
-        \WpTexyStubs::$options[\WpTexy\SourceHashIndex::OPTION] = [
-            10 => [hash('sha256', $source)],
-        ];
-
-        $filtered = $this->plugin->filterContent($source);
-
-        self::assertStringNotContainsString('<script>', $filtered);
-        self::assertStringContainsString('Uvod', $filtered);
+        $fallback = '<p><strong>Uvod</strong></p>';
+        self::assertSame($fallback, $this->plugin->filterContent($fallback));
     }
 
     #[Test]

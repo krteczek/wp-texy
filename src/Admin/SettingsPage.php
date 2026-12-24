@@ -193,7 +193,7 @@ final class SettingsPage
         }
 
         echo '</fieldset>';
-        echo '<p class="description">' . esc_html__('Removing a post type does not unflag existing Texy posts: they keep rendering as Texy, but the block editor and KSES apply again when they are edited, which can damage the Texy source. Convert or delete such posts before removing their type.', 'wp-texy') . '</p>';
+        echo '<p class="description">' . esc_html__('Removing a post type does not unflag existing Texy posts: they keep rendering as Texy, but the block editor returns for them and edits of the fallback HTML are overwritten from the stored source. Convert or delete such posts before removing their type.', 'wp-texy') . '</p>';
 
         echo '<h2>' . esc_html__('Additional content', 'wp-texy') . '</h2>';
 
