@@ -1264,7 +1264,11 @@ final class Plugin
             }
         }
 
-        $data['post_content'] = is_string($filtered) ? wp_unslash($filtered) : $content;
+        // $data is slashed at this point and core unslashes it after the
+        // filter, so the restored source must stay slashed; unslashing it
+        // here would make core strip real backslashes (e.g. the \-- closing
+        // a Texy code block) on its second unslash.
+        $data['post_content'] = is_string($filtered) ? $filtered : wp_slash($content);
 
         return $data;
     }

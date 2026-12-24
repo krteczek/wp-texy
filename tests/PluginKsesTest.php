@@ -92,7 +92,7 @@ final class PluginKsesTest extends TestCase
 
         $this->plugin->maybeDisableKses();
 
-        $source = 'Kod <script>alert(1)</script>';
+        $source = "Kod <script>alert(1)</script>\n\\--";
         $data = ['post_content' => 'Kod alert(1)'];
         // Ověřený příspěvek dostane zdroj zpět, jiný příspěvek v témže
         // požadavku zůstává po KSES.
@@ -102,7 +102,10 @@ final class PluginKsesTest extends TestCase
             ['post_content' => addslashes($source)],
             true,
         );
-        self::assertSame($source, $restored['post_content']);
+        // $data je ve filtru slashované, core ho po filtru unslashuje;
+        // obnovený zdroj proto musí zůstat slashovaný, jinak core
+        // druhé unslashování smaže skutečné zpětné lomítko (\--).
+        self::assertSame(addslashes($source), $restored['post_content']);
         self::assertSame(
             $data,
             $this->plugin->filterInsertPostData(
@@ -131,7 +134,7 @@ final class PluginKsesTest extends TestCase
 
         $this->plugin->maybeDisableKses();
 
-        $source = 'Kod <script>alert(1)</script>';
+        $source = "Kod <script>alert(1)</script>\n\\--";
         $data = [
             'post_content' => 'Kod alert(1)',
             'post_type' => 'revision',
@@ -146,7 +149,10 @@ final class PluginKsesTest extends TestCase
             ['post_content' => addslashes($source)],
             false,
         );
-        self::assertSame($source, $restored['post_content']);
+        // $data je ve filtru slashované, core ho po filtru unslashuje;
+        // obnovený zdroj proto musí zůstat slashovaný, jinak core
+        // druhé unslashování smaže skutečné zpětné lomítko (\--).
+        self::assertSame(addslashes($source), $restored['post_content']);
 
         // Revize cizího příspěvku bypass nedostane.
         $foreign = $data;

@@ -604,6 +604,9 @@ final class ContentPipelineIntegrationTest extends TestCase
                 'preview_nonce' => wp_create_nonce('post_preview_' . $post->ID),
             ];
             $wp_query->is_preview = true;
+            // Core registruje _set_preview na the_preview až v _show_post_preview
+            // (init), podle preview_id/preview_nonce v $_GET.
+            _show_post_preview();
 
             $previewPost = apply_filters('the_preview', get_post($post->ID));
             self::assertInstanceOf(\WP_Post::class, $previewPost);
@@ -619,6 +622,7 @@ final class ContentPipelineIntegrationTest extends TestCase
         } finally {
             $_GET = $oldGet;
             $wp_query->is_preview = $oldIsPreview;
+            remove_filter('the_preview', '_set_preview');
             $this->endTexySaveRequest($saved);
         }
     }

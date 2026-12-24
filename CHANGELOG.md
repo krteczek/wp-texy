@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The KSES bypass restore keeps the source slashed, as core expects in `wp_insert_post_data`: unslashing it in the filter made core's own unslash strip real backslashes, so a Texy code block's closing `\--` was stored as `--`.
 - Revisions and autosaves of a verified Texy post keep the source whole again: core saves them through `wp_insert_post()` as a `revision` post with the verified post in `post_parent`, and the scoped KSES bypass now restores the source for that case too (a revision of any other parent still goes through KSES). Restoring a revision or previewing an autosave no longer loses HTML code samples for authors without `unfiltered_html`. Other `content_save_pre` filters run twice for the verified post as a consequence of the restore design; this is now documented.
 - The foreign `the_content` guard compares a SHA-256 hash against a maintained source-hash index (`wp_texy_source_hashes` option, post ID => source hashes, not autoloaded, rebuilt when missing) instead of comparing the candidate with every flagged post's `post_content` — an unindexed LONGTEXT comparison on every foreign `the_content` call carrying markup.
 - The Plugins screen warns administrators with flagged Texy posts before deactivation, linking `docs/deactivation-guard.md`; a notice after deactivation cannot work because the plugin's code no longer runs.
