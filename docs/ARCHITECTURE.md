@@ -1,7 +1,7 @@
 # WP Texy! – Architektura
 
 - **Stav dokumentu:** platná architektonická specifikace
-- **Verze pluginu:** 0.1.0 (zatím nevydaná — bez tagu a GitHub Release; číslo příštího vydání je otevřené rozhodnutí)
+- **Verze pluginu:** 0.2.0 (připravená k vydání — tag a GitHub Release zatím nevytvořené)
 - **Veřejné API:** 1
 - **Minimální PHP:** 8.4
 - **Minimální WordPress:** 7.0
@@ -78,7 +78,7 @@ Bezpečnost je rozdělena do nezávislých vrstev.
 
 Mapa syntaxí je konstanta `Profiles::SYNTAX` v `src/Profiles.php`. Profily:
 
-- `guest` – základní formátování, odkazy, seznamy, citace a bloky kódu (`FencedCode`, `Delimited` + `DelimitedCode`, `DelimitedPre`; kód se escapuje, nevykonává); žádné tabulky, obrázky, nadpisy ani surové HTML;
+- `guest` – základní formátování, odkazy, všechny typy seznamů (`List`, `ListDecimal`, `ListRoman`, `ListAlpha`, `DefinitionList`), citace a bloky kódu (`FencedCode`, `Delimited` + `DelimitedCode`, `DelimitedPre`; kód se escapuje, nevykonává); žádné tabulky, obrázky, nadpisy ani surové HTML;
 - `author` – další formátování, odkazy, obrázky, tabulky, nadpisy, bloky kódu a surové HTML (to až podle KSES);
 - `trusted` – všechny **vestavěné** syntaxe kromě direktiv (`script`), plné HTML; vlastní syntaxe jen výslovně přes `wp_texy_grants`.
 
@@ -145,41 +145,44 @@ Změna oprávnění autora se projeví při dalším renderu i bez dalšího ulo
 
 ### 6.1 Zdrojový text
 
-Texy obsah se ukládá jako původní Texy text v `post_content`. HTML se generuje až při vykreslování.
+Texy zdroj se ukládá v `post_content_filtered`, které WordPress nikdy nevypisuje. V `post_content` je bezpečné fallback HTML: zdroj vykreslený podle politiky příspěvku a prohnaný přes `wp_kses_post()`, se značkami `<!--more-->`/`<!--nextpage-->` vloženými zpět mezi segmenty, aby teaser a stránkování fungovaly i bez pluginu. Deaktivace ani smazání pluginu proto není bezpečnostní riziko — WordPress vypíše fallback HTML, ne zdroj. Vyhledávání, RSS a cizí pluginy vidí hotové HTML místo Texy syntaxe.
 
-Příspěvek je označen metadatem `_wp_texy = 1`. Příspěvky bez tohoto příznaku zůstávají zpracovány standardně WordPressem; hromadná migrace starších příspěvků není potřeba.
+Příspěvek je označen metadatem `_wp_texy = 1`. Příspěvky bez tohoto příznaku zůstávají zpracovány standardně WordPressem.
 
 Příznak je jediný zdroj pravdy pro render i pro vypnutí editorů. Ukládá se při každém uložení (i jako `0`), takže „chybí“ znamená starší obsah bez rozhodnutí, ne „není Texy“ s nejasným původem.
 
+Starší (legacy) příspěvek má příznak, prázdné `post_content_filtered` a zdroj stále v `post_content`. Dál se renderuje a převede se při příštím uložení, nebo hromadně přes `wp texy migrate-filtered` (bez `--apply` jen vypíše, co by převedl; převod je idempotentní, takže přerušený běh se opakováním dokončí). Selhaný zápis příspěvek nepřeruší dávku: migrace ho nahlásí (`failed`, CLI varování), nechá legacy a příští běh ho zkusí znovu. Příspěvek s prázdným zdrojem legacy není. Staré revize v původním formátu se nepřevádějí hromadně; jejich obnovení rodiče převede stejně jako běžné uložení. Migrace běží jen pro aktuální web — na multisite se spouští pro každý web zvlášť (`wp --url=… texy migrate-filtered --apply`). Do převodu pro legacy příspěvek platí staré riziko deaktivace a nouzový sanitizér.
+
+Fallback HTML se přegeneruje při každém uložení a při `wp texy cache rebuild` (změna politiky, nastavení nebo práv autora). Mezi tím může být starší než aktuální politika, ale vždy je to HTML po `wp_kses_post()`, takže bezpečné; živý render vždy používá aktuální politiku.
+
 ### 6.2 KSES a ukládání
 
-WordPress může při ukládání použít `wp_filter_post_kses` na `content_save_pre`, který by ořezal HTML uvnitř Texy zdroje (ukázky kódu).
+WordPress při ukládání používá `wp_filter_post_kses` na `content_save_pre` i `content_filtered_save_pre`, který by ořezal HTML uvnitř Texy zdroje (ukázky kódu). KSES se proto nikdy nevypíná: běží jako core a `FilteredSourceStore` ve filtru `wp_insert_post_data`, který zná identitu příspěvku, obnoví jen zdroj ve `post_content_filtered` a přegeneruje fallback HTML. Chyba v této výjimce může poškodit zdroj, ne vytvořit XSS, protože core filtered pole nevypisuje.
 
-WP Texy! proto pro požadavek, který ukládá Texy zdroj:
+Pravidla uložení:
 
-- ověří `post_ID` a `current_user_can('edit_post', $postID)`;
-- ověří, že jde o nakonfigurovaný Texy post typ;
-- ověří nonce vázaný na konkrétní příspěvek (`wp_texy_save_{ID}`);
-- KSES nechá běžet jako core a teprve ve filtru `wp_insert_post_data`, který zná identitu příspěvku, obnoví zdroj ověřeného příspěvku (`content_save_pre` identitu nezná, takže vypnutí KSES tam by platilo pro celý požadavek). Jiný příspěvek uložený v témže požadavku dál prochází KSES. Revize a autosave ověřeného příspěvku (typ `revision`, ověřené ID v `post_parent`) zdroj drží celý také, jinak by obnovení revize a náhled autosave přišly o HTML ukázky kódu; revize cizího rodiče bypass nedostane. Vedlejší účinek návrhu: ostatní filtry na `content_save_pre` běží pro ověřený příspěvek dvakrát (jednou v core, podruhé při obnovení zdroje bez KSES), takže filtr s vedlejšími účinky nad rámec transformace hodnoty uvidí uložení dvakrát.
+- Ověřené uložení z klasického editoru (nonce vázaný na příspěvek, `edit_post`, Texy post typ, zaškrtnuté Texy): formulář posílá zdroj v `post_content`, store ho přesune do `post_content_filtered`. Kontrakt filtrů: na zdroj se uplatní `content_save_pre` právě jednou, bez KSES (store ho při obnovení zdroje dočasně odebere a vrátí, i při výjimce filtru), takže cizí plugin upravující zdroj přes `content_save_pre` se uplatní a ukázky kódu přežijí. Core tytéž filtry už spustil na příchozí `post_content`, ale ten výsledek se zahazuje a přehrání začíná z neosanitizované hodnoty formuláře — filtr s vedlejšími účinky tedy běží dvakrát, jeho transformace se zapíše jednou. `content_filtered_save_pre` se na zdroj neuplatní (core ho spustil na příchozí filtered pole, které store přepíše) a ostatní cesty uložení (REST `texy_source`, programatické) neuplatní na zdroj ani jeden z hooků.
+- Autosave ověřeného příspěvku nese zdroj stejně; revize nesou zdroj přes filtr `_wp_post_revision_fields` (jen pro Texy příspěvky — core drží výsledek filtru ve statické proměnné, takže store pole u ne-Texy příspěvků zase odebírá) a obnovení revize zdroj i fallback vrátí společně.
+- Jakékoli jiné uložení Texy příspěvku (Quick Edit, cron, import, REST úprava jen `content`, jiný plugin): uložený zdroj má přednost a fallback HTML se z něj přegeneruje. Neověřená úprava `post_content` se tedy přepíše, nikdy se tiše nepřevezme jako zdroj. Editorová integrace musí posílat zdroj formulářem nebo REST polem `texy_source`.
+- Ověřené odškrtnutí Texy vyčistí `post_content_filtered` a obsah formuláře zůstane pod core KSES — příspěvek se převede zpět na běžný.
+- Nový příspěvek bez ID: přes REST pole `texy_source` (viz níže), programaticky přes `meta_input` s `_wp_texy = 1`, nebo klasickým editorem z auto-draftu.
 
 Excerpt se pod KSES vypínat nesmí: čte se přes `get_the_excerpt()` i pro WordPress embed, REST a témata. Explicitní excerpt Texy příspěvku se proto při čtení sanitizuje standardním post KSES; běžný `the_excerpt` ho potom vykreslí bezpečnou textovou formou.
 
-KSES se nikdy nevypíná globálně ani pro jiné post typy. `post_content` se ukládá beze změny; kontrola se přesouvá do renderu. Excerpt zůstává pod KSES.
+REST: pole `texy_source` na Texy post typech. Čtení vyžaduje `edit_post` na příspěvku (zdroj může obsahovat skryté poznámky), jinak vrací `null`. Zápis přes `rest_pre_insert_{post_type}` uloží zdroj do filtered pole, označí příspěvek a vygeneruje fallback; `content.raw` zůstává bezpečné HTML. Gutenberg je pro Texy typy vypnutý jako dosud.
 
-Proto render rozlišuje ověřený obsah příspěvku od cizího řetězce. Obsah, který nelze přesně odvodit z uloženého zdroje, se do Texy nepředá a projde standardním post KSES (`wp_kses_post()`); nikdy se nevypíše jako surové HTML.
+Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chybějící `mbstring`, chybějící `vendor/`), zůstane při aktivním pluginu nouzový sanitizér z `Compat\Requirements`: obsah a excerpt příspěvků s `_wp_texy = 1` projdou `wp_kses_post()` (chrání legacy příspěvky a excerpt), při zapnutých Texy komentářích/popisech termínů se jejich HTML escapuje stejně, jako by je escapoval guest profil.
 
-Když plugin nemůže nabootovat (nepodporovaná verze WordPressu nebo PHP, chybějící rozšíření `mbstring`, které Texy vyžaduje a ZIP s vendor ho na serveru nemá kdo zkontrolovat, chybějící `vendor/`), zůstane při aktivním pluginu aspoň nouzový sanitizér z `Compat\Requirements`: obsah a excerpt příspěvků s `_wp_texy = 1` projdou `wp_kses_post()` místo výpisu surového zdroje a při zapnutých Texy komentářích/popisech termínů se jejich HTML escapuje stejně, jako by je escapoval guest profil. Deaktivaci pluginu ani ruční smazání jeho souborů plugin sám ošetřit nemůže (deaktivovaný kód se nespustí, takže ani deactivation hook s transientem nemá kdo vykreslit); obojí je bezpečnostní riziko, readme před ním varuje, na obrazovce Pluginy se správci s označenými příspěvky ukazuje varování s odkazem na návod a `docs/deactivation-guard.md` obsahuje šablonu mu-pluginu, který správce před deaktivací nainstaluje ručně.
-
-Cizí volání `the_content` bez `setup_postdata()`, které předá uložený zdroj Texy příspěvku, se pozná podle SHA-256 hashe zdroje v indexu `SourceHashIndex` (option `wp_texy_source_hashes`, mapa ID příspěvku → hashe zdroje a jeho ořezané podoby, bez autoloadu; udržuje se na `save_post` a `deleted_post`, při chybějící option se přestaví z DB). Porovnání kandidáta s `post_content` všech označených příspěvků bylo neindexované porovnání LONGTEXTu při každém cizím `the_content` s markupem.
+Cizí volání `the_content` bez `setup_postdata()` už guard nepotřebuje: `post_content` je bezpečné HTML a zdroj se přes něj nepředává. Index hashů zdroje (`SourceHashIndex`) byl odstraněn; option `wp_texy_source_hashes` maže upgrade i uninstall.
 
 ### 6.3 Renderovací pipeline
 
 1. WordPress předá obsah do filtru `the_content`; WP Texy! běží na prioritě 5, tedy před `do_blocks` (9) a oEmbedem.
-2. WP Texy! zjistí, zda je aktuální příspěvek označen jako Texy.
+2. WP Texy! zjistí, zda je aktuální příspěvek označen jako Texy. Není-li, obsah projde beze změny.
 3. U heslem chráněného příspěvku vrátí `$content` (formulář), nikdy ne zdroj.
-4. Ověří původ `$content`: musí přesně odpovídat některému tvaru, který WordPress umí vyrobit z `post_content` (raw zdroj pro REST, stránky po `content_pagination`, `more`/`nextpage` včetně blokových značek, `force_balance_tags()`, výňatkový pipeline, archivní odkaz `the_content_more_link`). Při neshodě obsah do Texy nevstoupí a projde `wp_kses_post()`; nikdy se nepředá surové HTML.
+4. Ověří původ `$content`: musí přesně odpovídat některému tvaru fallback HTML, který WordPress umí vyrobit z uloženého příspěvku (celý obsah, stránky po `<!--nextpage-->`, teaser/detail/noteaser po `<!--more-->`, archivní odkaz `the_content_more_link`). K odpovídajícímu fallback segmentu se najde zdrojový segment a renderuje se ten. Při neshodě obsah do Texy nevstoupí a projde `wp_kses_post()`; nikdy se nepředá surové HTML.
 5. Ověří autora, načte snapshot politiky a použije jej jen v rozsahu aktuálních práv autora.
-6. Texy převede zdroj do HTML s HTML a URL politikou. V archivu se plný výpis nedělá, použije se textový excerpt ze zdroje bez shortcodů.
+6. Texy převede zdrojový segment do HTML s HTML a URL politikou. V archivu se plný výpis nedělá, použije se textový excerpt ze zdroje bez shortcodů.
 7. Výsledek se vrátí; při jakékoli chybě (render, politika, konfigurace, otisk, cache I/O) se vrátí escapovaný zdroj (`Renderer::fallback()`), v archivu jen zkrácený výpis (`Renderer::excerptFallback()`), nikdy surové HTML a nikdy 500. Skryté `/--comment` bloky se z fallbacku odstraňují, aby autorovy neveřejné poznámky neunikly ani při chybě renderu.
 
 ### 6.4 WordPress filtry
@@ -231,6 +234,7 @@ Veřejné API je určeno pro další pluginy a integrace.
 wp_texy_policy( array $context = [] ): WpTexy\Policy
 wp_texy_effective_policy( int $post_id, int $saver_id ): WpTexy\Policy
 wp_texy_render( string $source, array $context = [] ): string
+wp_texy_source( int $post_id ): ?string
 wp_texy_config( array $context = [] ): array
 ```
 
@@ -252,6 +256,8 @@ $html = wp_texy_render(
 - `context` – `post` nebo `comment` pro výběr KSES whitelistu;
 - `locale` – locale pro typografii;
 - `render_config` – volitelná instance `WpTexy\RenderConfig`; bez ní se použije nastavení pluginu.
+
+`wp_texy_source()` vrací Texy zdroj příspěvku (filtered pole, u legacy příspěvku zdroj z `post_content`) pro serverové integrace, které nemají hádat, kde zdroj leží. Neplatné ID, neexistující a ne-Texy příspěvek i chyba vrací `null`, nikdy fallback HTML. Zdroj může obsahovat skryté poznámky (`/--comment`), takže oprávnění před zobrazením je na volajícím (REST pole proto vyžaduje `edit_post`). Zápis zdroje zůstává formuláři a REST poli, které společně přegenerují fallback i snapshot. Funkce je aditivní v rámci API verze 1, detekce přes `function_exists()`.
 
 API při chybě vrací escapovaný zdroj, nikdy surové HTML.
 
@@ -342,6 +348,7 @@ WP-CLI:
 ```bash
 wp texy cache flush
 wp texy cache rebuild
+wp texy migrate-filtered [--apply]
 ```
 
 ## 11. Uninstall
@@ -353,7 +360,7 @@ Při úplném odinstalování plugin maže jen odvozená data:
 - options `wp_texy_settings`, `wp_texy_cache_epoch`, `wp_texy_version`;
 - post meta cache `_wp_texy_html`, `_wp_texy_html_fingerprint`.
 
-Příznak `_wp_texy`, snapshot `_wp_texy_policy` a jeho hash se **nemažou**: zdroj obcházel KSES, takže příznak je jediný záznam, které příspěvky je nebezpečné vypsat jako surové HTML. Po smazání by guard ani reinstalace nepoznaly, kterých příspěvků se ochrana týká.
+Příznak `_wp_texy`, snapshot `_wp_texy_policy` a jeho hash se **nemažou**: zdroj v `post_content_filtered` a bezpečné HTML v `post_content` zůstávají, takže web bez pluginu dál vypisuje čitelný obsah a reinstalace najde zdroj i politiku nedotčené. Option `wp_texy_source_hashes` po starém guardu se maže také.
 
 Na multisite `uninstall.php` projde všechny weby sítě vždy: smazání pluginu odstraní soubory pro celou síť a v době odinstalace už je plugin všude deaktivovaný, takže network aktivaci ověřit nelze. Weby, které plugin nikdy nepoužily, nemají co mazat.
 
@@ -386,7 +393,7 @@ Projekt používá PHP 8.4+ a Texy 4.x. Konkrétní počty testů dokumentace ne
 - unit testy translatoru, profilů, rendereru, cache, politik, WP filtrů, KSES, komentářů, termínů a feedů;
 - integrační CI job připraví WordPress, aktivuje plugin a spustí integrační suite;
 - package CI job sestaví ZIP, ověří strukturu, determinismus, čistou instalaci a vykreslení Texy;
-- testy REST endpointu nejsou součástí WP Texy! (endpoint patří konzumentovi/editoru).
+- integrační testy REST pole `texy_source` (vytvoření bez ID, oprávnění čtení, úprava jen `content`); REST náhled patří konzumentovi/editoru.
 
 Integrační testy se spouští například:
 
@@ -405,7 +412,7 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - M3: snapshot politiky, cache s otiskem, nastavení, WP-CLI, REST detail.
 - M4: výňatky, RSS výňatek, komentáře, popisy termínů, typografie ve feedech.
 - M5: `wp_texy_config()`, `post_id` se snapshottem, filtr `wp_texy_policy` (jen zúžení), filtr `wp_texy_grants`, registr `wp_texy_syntaxes`.
-- M6: integrační testy proti reálnému WordPressu, GitHub Actions CI (unit i integrační job) a release workflow; samotné vydání 0.1.0 zatím neproběhlo (bez tagu).
+- M6: integrační testy proti reálnému WordPressu, GitHub Actions CI (unit i integrační job) a release workflow; samotné vydání 0.2.0 zatím neproběhlo (bez tagu).
 
 ### Zbývá
 
@@ -419,7 +426,7 @@ Zvláštní pozornost patří rozdílu mezi oprávněním autora, oprávněním 
 - **Odebrání post typu z nastavení** nemaže existující `_wp_texy`; takový obsah se dál renderuje jako Texy, ale editor se zapne. Řešení je otevřené.
 - **Cache v post meta** je jednoduchá a bezpečná, ale u velkých webů nafukuje DB; objektová cache nebo vlastní tabulka je možné budoucí optimum.
 - **Druhý `wp_kses`** pro guest/author dnes chybí; spoléháme na Texy HTML a URL politiku.
-- **Komentáře** jsou opt-in (výchozí vypnuté), **termíny** výchozí zapnuté; obojí používá guest profil včetně bloků kódu. Změna guest mapy zvedla `Profiles::VERSION` na 4.
+- **Komentáře** jsou opt-in (výchozí vypnuté), **termíny** výchozí zapnuté; obojí používá guest profil včetně bloků kódu a všech typů seznamů. Změna guest mapy zvedla `Profiles::VERSION` na 5.
 - **REST náhled** patří konzumentovi/editoru; WP Texy! dodává jen render API a konfiguraci.
 - **Filtry `wp_texy_policy` a `wp_texy_grants`** jsou implementované; politika se smí jen zúžit a URL vzory musí zůstat stejné.
 - **WP Texy! nezná žádný editor**; veškerá integrace jde přes `wp_texy_*` API a žádný hook nesmí být pojmenovaný podle editoru.

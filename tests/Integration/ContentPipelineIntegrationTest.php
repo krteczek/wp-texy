@@ -171,7 +171,8 @@ final class ContentPipelineIntegrationTest extends TestCase
 
         $_POST = $oldPost;
         wp_set_current_user($oldUser);
-        remove_filter('wp_insert_post_data', [Plugin::instance(), 'filterInsertPostData'], 10);
+        // Vyčistit ověřený stav požadavku, store hook zůstává registrovaný.
+        Plugin::instance()->maybeDisableKses();
         kses_init();
     }
 
@@ -504,7 +505,8 @@ final class ContentPipelineIntegrationTest extends TestCase
 
             $updated = get_post($post->ID);
             self::assertInstanceOf(\WP_Post::class, $updated);
-            self::assertStringContainsString('<script>', $updated->post_content);
+            self::assertStringContainsString('<script>', $updated->post_content_filtered);
+            self::assertStringNotContainsString('<script>', $updated->post_content);
             self::assertStringNotContainsString('<script>', $updated->post_excerpt);
 
             // Jiný příspěvek uložený v témže požadavku dál prochází KSES.
@@ -515,7 +517,7 @@ final class ContentPipelineIntegrationTest extends TestCase
         } finally {
             $_POST = $oldPost;
             wp_set_current_user($oldUser);
-            remove_filter('wp_insert_post_data', [Plugin::instance(), 'filterInsertPostData'], 10);
+            Plugin::instance()->maybeDisableKses();
             kses_init();
         }
     }
@@ -546,15 +548,17 @@ final class ContentPipelineIntegrationTest extends TestCase
 
             $updated = get_post($post->ID);
             self::assertInstanceOf(\WP_Post::class, $updated);
-            // Samotný příspěvek bypass drží, zdroj je uložený celý.
-            self::assertSame($source, $updated->post_content);
+            // Zdroj je celý ve filtered poli, post_content je bezpečné HTML.
+            self::assertSame($source, $updated->post_content_filtered);
+            self::assertStringNotContainsString('<script>', $updated->post_content);
 
             $revisions = wp_get_post_revisions($post->ID);
             self::assertNotEmpty($revisions, 'Uložení mělo vytvořit revizi.');
 
             $latest = reset($revisions);
             self::assertInstanceOf(\WP_Post::class, $latest);
-            self::assertSame($updated->post_content, $latest->post_content);
+            self::assertSame($updated->post_content_filtered, $latest->post_content_filtered);
+            self::assertStringNotContainsString('<script>', $latest->post_content);
         } finally {
             $this->endTexySaveRequest($saved);
         }
@@ -596,7 +600,8 @@ final class ContentPipelineIntegrationTest extends TestCase
 
             $autosave = wp_get_post_autosave($post->ID, $authorId);
             self::assertInstanceOf(\WP_Post::class, $autosave);
-            self::assertSame($source, $autosave->post_content);
+            self::assertSame($source, $autosave->post_content_filtered);
+            self::assertStringNotContainsString('<script>', $autosave->post_content);
 
             // Náhled jako v core: the_preview nahradí obsah autosavem.
             $_GET = [
@@ -610,7 +615,7 @@ final class ContentPipelineIntegrationTest extends TestCase
 
             $previewPost = apply_filters('the_preview', get_post($post->ID));
             self::assertInstanceOf(\WP_Post::class, $previewPost);
-            self::assertSame($source, $previewPost->post_content);
+            self::assertStringNotContainsString('<script>', $previewPost->post_content);
 
             $html = $this->inQuery(
                 $previewPost,

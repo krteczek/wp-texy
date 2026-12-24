@@ -54,6 +54,7 @@ $required = [
 
 $forbidden = [
     'wp-texy/tests/',
+    'wp-texy/src/Spike/',
     'wp-texy/docs/',
     'wp-texy/phpunit',
     'wp-texy/phpstan',

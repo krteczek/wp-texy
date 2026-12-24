@@ -176,6 +176,11 @@ function get_post(mixed $post = null, string $output = 'OBJECT', string $filter 
     return null;
 }
 
+function get_post_field(string $field, mixed $post = null, string $context = 'display'): mixed
+{
+    return '';
+}
+
 function get_post_meta(int $post_id, string $key = '', bool $single = false): mixed
 {
     return '';
@@ -266,6 +271,16 @@ class wpdb
     public function get_results(string $query): ?array
     {
         return null;
+    }
+
+    /**
+     * @phpstan-impure
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $where
+     */
+    public function update(string $table, array $data, array $where): int|false
+    {
+        return false;
     }
 }
 
@@ -425,6 +440,10 @@ function get_post_types(array $args = [], string $output = 'names'): array
     return [];
 }
 
+class WP_Error
+{
+}
+
 class WP_CLI
 {
     public static function add_command(string $name, callable $callable): void
@@ -432,6 +451,14 @@ class WP_CLI
     }
 
     public static function success(string $message): void
+    {
+    }
+
+    public static function log(string $message): void
+    {
+    }
+
+    public static function warning(string $message): void
     {
     }
 
@@ -445,6 +472,16 @@ class WP_REST_Request
     public function get_route(): string
     {
         return '';
+    }
+
+    public function has_param(string $key): bool
+    {
+        return false;
+    }
+
+    public function get_param(string $key): mixed
+    {
+        return null;
     }
 }
 
@@ -462,6 +499,10 @@ class WP_Post
 
     public string $post_content = '';
 
+    public string $post_content_filtered = '';
+
+    public int $post_parent = 0;
+
     public string $post_excerpt = '';
 
     public string $post_type = 'post';
@@ -472,4 +513,23 @@ class WP_Post
 class WP_Screen
 {
     public string $post_type = '';
+}
+
+/**
+ * @param string|list<string> $object_type
+ * @param array<string, mixed> $args
+ */
+function register_rest_field(string|array $object_type, string $attribute, array $args = []): bool
+{
+    return true;
+}
+
+function clean_post_cache(int $post_id): void
+{
+}
+
+/** @param array<string, mixed> $postarr */
+function wp_update_post(array $postarr, bool $wpError = false): int|WP_Error
+{
+    return $wpError ? new WP_Error() : 0;
 }

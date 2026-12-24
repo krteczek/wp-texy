@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-25
 
 ### Added
 
@@ -13,15 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wp_texy_effective_policy(int $post_id, int $saver_id)` public API: the intersection of the post policy (author and stored snapshot) and the saver's policy, built through the same path as the snapshot stored on save, so a `wp_texy_policy` filter narrowing by `saver_id` applies in an editor preview exactly as on save. Invalid IDs, a missing post and filter errors fail closed to the strictest policy. Additive within API version 1; consumers detect it with `function_exists()`.
 - Integration CI job: installs WordPress, activates the plugin and runs `phpunit-integration.xml`.
 - Reproducible installable ZIP build (`tools/build-zip.php`) and a tag-triggered GitHub Release workflow with a clean-WordPress installation check.
+- `wp_texy_source( $post_id )` public API returning a post's Texy source for server-side integrations (null for missing or non-Texy posts, never the fallback HTML), additive within API version 1.
 - Deterministic ZIP packaging with preflight validation, atomic replacement and a package-structure check (`tools/check-package.php`).
 - Bundled Texy 4.0.1 license and third-party attribution are verified in the packaged ZIP.
 - English source strings for all user-facing text (settings page, meta box, WP-CLI output, startup notices) with a bundled Czech translation (`languages/wp-texy.pot`, `wp-texy-cs_CZ.po`; the binary `.mo` is not tracked in the repository, the ZIP build compiles it from the `.po` with `tools/compile-mo.php`); the emergency startup notice loads the bundled translation too, so a ZIP install outside WordPress.org is localized as well. Code comments in the distributed code and build tools are English too.
 
 ### Changed
 
+- The Texy source now lives in `post_content_filtered` and `post_content` holds safe fallback HTML (rendered under the post policy, passed through `wp_kses_post()`, with `<!--more-->`/`<!--nextpage-->` markers reinserted). Deactivation is no longer a security risk, search/RSS/foreign plugins see finished HTML, and the foreign `the_content` guard with its source-hash index and the deactivation warning/guard template are gone. Legacy posts (source still in `post_content`) keep rendering and convert on their next save or via the new idempotent `wp texy migrate-filtered [--apply]` command (dry-run by default). An unverified edit of `post_content` (REST, WP-CLI, another plugin) is overwritten by HTML regenerated from the stored source; editors write the source through the form or the new REST field `texy_source` (reading it requires `edit_post`; `content.raw` stays safe HTML). Revisions and autosaves carry the source through `_wp_post_revision_fields`.
 - Policy intersection now intersects URL schemes as well: an author saving or previewing a trusted post no longer keeps the trusted-only `ftp` scheme. A `wp_texy_policy` filter may genuinely narrow the scheme list; a scheme pattern that cannot be parsed into a scheme list fails closed to no schemes in an intersection and cannot narrow a policy through the filter.
 - Default settings now run Texy for the site owner's own content after activation: post types `post` and `page` (was `post` only) and term descriptions on (was off); typography and hyphenation stay on. Comments remain opt-in and off by default, because they are visitor content. Every feature stays separately switchable on the settings page, and the Plugins screen now links to it (`plugin_action_links`).
 - The `guest` profile includes code blocks (`FencedCode`, `Delimited`, `DelimitedCode`, `DelimitedPre`), so visitors can post escaped code examples in comments once the owner enables Texy comments; raw HTML stays forbidden for guests and `/--html` does not pass. `Profiles::VERSION` bumped from 3 to 4.
+- The `guest` profile now allows every Texy list type (`List`, `ListDecimal`, `ListRoman`, `ListAlpha`, `DefinitionList`); headings, tables and images stay forbidden for guests. `Profiles::VERSION` bumped from 4 to 5.
 
 - The processed Texy source limit is lowered from 1 MiB to 160 KiB, matching Texyla's request ceiling; a longer source is not rendered and output fails closed to the escaped source (saving and editing are unaffected).
 - CI runs unit tests and PHPStan on PHP 8.4, 8.5 and 8.6 and integration tests against pinned WordPress 7.0 and 7.2; the release workflow now depends on the full CI checks (unit tests, PHPStan, integration tests, package verification) before publishing.
@@ -34,16 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The comment edit screen no longer shows WordPress HTML QuickTags above the Texy source when Texy comments are enabled; core renders that form through `wp_editor()` with HTML buttons, which would insert markup into the source. With Texy comments off the screen is untouched.
+- REST typography filters are disconnected and restored around every dispatch that reaches a handler (`rest_request_before_callbacks`/`rest_request_after_callbacks` with a request stack), so `rest_do_request()`, batch sub-requests, embeds and handler errors no longer leave `wpautop`/`wptexturize` disconnected in a long-lived process, and a nested dispatch cannot restore them for the outer Texy request.
+- `wp texy migrate-filtered` reports posts whose conversion failed and continues with the rest of the batch; failed posts stay legacy and a re-run retries them.
 - The KSES bypass restore keeps the source slashed, as core expects in `wp_insert_post_data`: unslashing it in the filter made core's own unslash strip real backslashes, so a Texy code block's closing `\--` was stored as `--`.
 - Revisions and autosaves of a verified Texy post keep the source whole again: core saves them through `wp_insert_post()` as a `revision` post with the verified post in `post_parent`, and the scoped KSES bypass now restores the source for that case too (a revision of any other parent still goes through KSES). Restoring a revision or previewing an autosave no longer loses HTML code samples for authors without `unfiltered_html`. Other `content_save_pre` filters run twice for the verified post as a consequence of the restore design; this is now documented.
-- The foreign `the_content` guard compares a SHA-256 hash against a maintained source-hash index (`wp_texy_source_hashes` option, post ID => source hashes, not autoloaded, rebuilt when missing) instead of comparing the candidate with every flagged post's `post_content` — an unindexed LONGTEXT comparison on every foreign `the_content` call carrying markup.
-- The Plugins screen warns administrators with flagged Texy posts before deactivation, linking `docs/deactivation-guard.md`; a notice after deactivation cannot work because the plugin's code no longer runs.
 - A snapshot disabling a custom syntax whose extension is no longer active no longer breaks rendering: unknown disabled syntaxes are skipped in `Policy::applyTo()` instead of throwing on every view (unknown enabled syntaxes still fail closed).
 - Policy intersection of two wildcard policies no longer disables a built-in syntax explicitly enabled on one side; custom syntaxes still require explicit grants from both.
 - `Policy::fromArray()` validates `allowedTags` attribute lists (bool or list of strings) and class/style lists; a malformed snapshot now reads as the strictest policy instead of passing through.
 - Preview renders no longer write the render cache of the original post, so previewing unsaved content cannot evict published slots.
 - The content fingerprint hashes content and excerpt separately, so a shifted content/excerpt boundary containing the old separator cannot keep the same hash. A stored hash in the old format is still accepted as a match for unchanged content and rewritten in the new format on the next save, so the upgrade does not narrow snapshots.
-- Multisite uninstall cleans derived data on every site (by uninstall time the plugin is deactivated everywhere, so a network-activation check could never pass), and uninstall no longer deletes the `_wp_texy` flag or the policy snapshot — they are the only record of which posts carry KSES-bypassing source.
+- Multisite uninstall cleans derived data on every site (by uninstall time the plugin is deactivated everywhere, so a network-activation check could never pass), and uninstall keeps the `_wp_texy` flag, the policy snapshot and the stored source, so a reinstall finds them intact.
 - Startup checks the PHP `mbstring` extension Texy requires (`Requirements::PROBLEM_MBSTRING`, declared in `composer.json` too); the release ZIP bundles `vendor/`, so Composer never checks it on the target server and the plugin previously booted only to render fallbacks.
 - The terms setting is labelled "term descriptions (all taxonomies)", which is what `term_description` always processed; the label and documentation no longer claim only categories and tags.
 - The cache record cap (1 MiB) now applies to the serialized JSON record (`JSON_UNESCAPED_UNICODE` plus a post-serialization size check dropping the oldest slots), not just to the raw HTML lengths before encoding.
@@ -75,9 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Stored Texy source passed through `the_content` without `setup_postdata()` (global post is not the Texy post) is sanitized when it exactly matches a flagged post's stored source, instead of leaving as raw HTML; genuinely foreign content stays untouched. Segments split by `<!--more-->`/`<!--nextpage-->` still need `setup_postdata()` to be identifiable.
-- The save-time KSES bypass is scoped to the verified post: KSES runs as core intends and `wp_insert_post_data`, which knows the post identity, restores only the verified post's source (including its revisions and autosaves); everything else saved in the same request keeps core KSES filtering.
-- Deactivation remains a documented security risk; `docs/deactivation-guard.md` ships a must-use plugin template the site owner installs manually before deactivating, since a deactivated plugin cannot protect its own stored source.
+- KSES is never disabled: core filters both content fields and only the Texy source in `post_content_filtered` — a field core never prints — is restored for Texy posts (including revisions and autosaves). Everything else saved in the same request keeps core KSES filtering.
 - A programmatic save without a current user (cron, import) now narrows the policy snapshot as a guest saver, exactly as `wp_texy_effective_policy($post_id, 0)` reports; previously the saver policy was skipped for `saver_id = 0`, so a new trusted post got a trusted snapshot and a content change kept it.
 - Every `srcset` candidate is checked against the image URL policy in the render pass; Texy hands the whole value to the URL policy, which only sees the scheme at the start, so a forbidden scheme (`data:`, `javascript:`) as a later candidate passed. One forbidden candidate removes the whole attribute. Cache format bumped to 7.
 - Policy resolution for a post derives the author from the post only; a forged `author_id` is ignored.

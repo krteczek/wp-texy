@@ -3,7 +3,7 @@
 # This file is distributed under the same license as the WP Texy! plugin.
 msgid ""
 msgstr ""
-"Project-Id-Version: WP Texy! 0.1.0\n"
+"Project-Id-Version: WP Texy! 0.2.0\n"
 "Report-Msgid-Bugs-To: https://github.com/krteczek/wp-texy/issues\n"
 "POT-Creation-Date: 2026-12-21 14:55+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
@@ -161,9 +161,36 @@ msgid "The plugin requires the PHP mbstring extension. Enable ext-mbstring on th
 msgstr ""
 
 #: src/Admin/SettingsPage.php
-msgid "Removing a post type does not unflag existing Texy posts: they keep rendering as Texy, but the block editor and KSES apply again when they are edited, which can damage the Texy source. Convert or delete such posts before removing their type."
+msgid "Removing a post type does not unflag existing Texy posts: they keep rendering as Texy, but the block editor returns for them and edits of the fallback HTML are overwritten from the stored source. Convert or delete such posts before removing their type."
+msgstr ""
+
+#: src/FilteredSourceStore.php
+msgid "Texy! source"
 msgstr ""
 
 #: src/Plugin.php
-msgid "WP Texy! posts store Texy source that may contain HTML saved bypassing KSES. Before deactivating WP Texy!, convert or sanitize those posts, or install the must-use guard described in %s; otherwise WordPress will print the source as raw HTML."
+msgid "Texy! source of the post."
 msgstr ""
+
+#: src/Cli.php
+msgid "Legacy Texy post: %d"
+msgstr ""
+
+#. translators: %d: post ID
+#: src/Cli.php
+msgid "Failed to convert legacy Texy post: %d"
+msgstr ""
+
+#: src/Cli.php
+msgid "Converted %d post."
+msgid_plural "Converted %d posts."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#: src/Cli.php
+msgid "%d legacy post would be converted. Re-run with --apply to convert."
+msgid_plural "%d legacy posts would be converted. Re-run with --apply to convert."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""

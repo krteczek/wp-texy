@@ -27,7 +27,7 @@ final class Profiles
     public const TRUSTED = 'trusted';
 
     /** Profile definition version. Changing the profiles = a new version. */
-    public const VERSION = 4;
+    public const VERSION = 5;
 
     /**
      * Default map of Texy syntaxes per profile.
@@ -54,10 +54,15 @@ final class Profiles
             Syntax::AutolinkUrl => true,
             Syntax::AutolinkEmail => true,
             Syntax::BlockQuote => true,
-            Syntax::List => true,
-            Syntax::ListDecimal => true,
             Syntax::HtmlEntity => true,
             Syntax::EscapedAsterisk => true,
+
+            // lists: every Texy list type
+            Syntax::List => true,
+            Syntax::ListDecimal => true,
+            Syntax::ListRoman => true,
+            Syntax::ListAlpha => true,
+            Syntax::DefinitionList => true,
 
             // code samples: Texy escapes them, raw HTML stays disallowed;
             // Delimited must be enabled, otherwise DelimitedCode does not work
