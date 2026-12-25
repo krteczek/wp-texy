@@ -457,6 +457,56 @@ final class PluginIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function commentAtomicTagsSurviveSaveKsesChain(): void
+    {
+        // WordPress 7.2 wp_kses() removes atomic elements (textarea,
+        // script, …) together with their content. In a Texy comment
+        // that ate the whole source between <textarea> and a much
+        // later </textarea> on save (Petr's live comment).
+        $settingsFilter = static fn (): array => ['comments' => true, 'terms' => true];
+        add_filter('pre_option_wp_texy_settings', $settingsFilter);
+        kses_init();
+
+        try {
+            $source = "- Rozšíří `<textarea>` o editor.\n- Další položka\n\n"
+                . "Před <script>alert(1)</script> a <iframe>obsah</iframe> po";
+            $stored = (string) apply_filters('pre_comment_content', wp_slash($source));
+            $stored = wp_unslash($stored);
+
+            $termStored = (string) apply_filters(
+                'pre_term_description',
+                'Před <textarea>obsah uvnitř</textarea> po',
+            );
+        } finally {
+            remove_filter('pre_option_wp_texy_settings', $settingsFilter);
+        }
+
+        self::assertStringContainsString('Další položka', $stored);
+        self::assertStringContainsString('alert(1)', $stored);
+        self::assertStringContainsString('obsah', $stored);
+        self::assertStringNotContainsString('<textarea>', $stored);
+        self::assertStringNotContainsString('<script>', $stored);
+        self::assertStringNotContainsString('<iframe>', $stored);
+        self::assertStringContainsString('obsah uvnitř', $termStored);
+        self::assertStringNotContainsString('<textarea>', $termStored);
+
+        add_filter('pre_option_wp_texy_settings', $settingsFilter);
+
+        try {
+            $html = Plugin::instance()->filterComment($stored);
+        } finally {
+            remove_filter('pre_option_wp_texy_settings', $settingsFilter);
+        }
+
+        self::assertStringContainsString('Další položka', $html);
+        self::assertStringContainsString('alert(1)', $html);
+        self::assertStringContainsString('<code>&lt;textarea&gt;</code>', $html);
+        self::assertStringNotContainsString('<textarea>', $html);
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringNotContainsString('<iframe>', $html);
+    }
+
+    #[Test]
     public function cacheIsNotUsedWhenCustomSyntaxHasNoFingerprint(): void
     {
         $localeFilter = static fn (): string => 'cs_CZ';

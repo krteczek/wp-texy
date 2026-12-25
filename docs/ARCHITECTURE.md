@@ -202,6 +202,8 @@ Implementované oblasti:
 
 Po aktivaci běží Texy pro vlastní obsah majitele: výchozí post typy jsou `post` a `page`, popisy termínů (`terms`) jsou zapnuté, typografie a dělení slov také. Komentáře (`comments`) jsou opt-in a ve výchozím stavu vypnuté, protože jde o obsah návštěvníků — zapnout je má vědomě majitel webu. Každá věc jde v nastavení samostatně zapnout i vypnout. Guest zdroj (komentář i popis termínu) delší než 16 KiB se nerenderuje, ale vypíše escapovaný jako text.
 
+Guest zdroj prochází při uložení core KSES řetězcem (`pre_comment_content`, `pre_term_description`). WordPress 7.2 `wp_kses()` bere atomické elementy (`iframe`, `noembed`, `noframes`, `script`, `style`, `textarea`, `title`, `xmp`) jako jeden token a zakázaný element maže i s obsahem, takže komentář zmiňující `<textarea>` by přišel o celý text až po vzdálené `</textarea>`. Plugin proto při zapnutých Texy komentářích/popisech termínů před KSES (priorita 9) zakóduje otevírací `<` atomických značek na `&lt;`; uložená podoba je bezpečný text i bez pluginu a guest render entitu před Texy zase dekóduje, takže značka se escapuje a obsah i ukázky kódu zůstanou celé. Ostatní zakázané značky (`form`, `div`, …) KSES maže jen jako značky a obsah nechává.
+
 `the_content` v REST reprezentaci prochází standardně; seznamy REST nechávají `wpautop` zapnutý (kosmetika), detail Texy příspěvku filtruje `rest_pre_dispatch`.
 
 ### 6.5 WordPress automatické formátování

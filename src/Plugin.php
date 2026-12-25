@@ -46,6 +46,17 @@ final class Plugin
      */
     public const MAX_GUEST_SOURCE_LENGTH = 16384;
 
+    /**
+     * HTML elements WordPress 7.2 `wp_kses()` treats as one atomic token:
+     * when the tag is not allowed, the element is removed together with
+     * its content, not just the tags. In a Texy comment or term
+     * description that would eat the text between e.g. `<textarea>` and
+     * a much later `</textarea>` on save, before the guest render ever
+     * sees the source. The guest render itself escapes these tags and
+     * keeps the content; only the save-time KSES chain is destructive.
+     */
+    private const GUEST_ATOMIC_TAGS = 'iframe|noembed|noframes|script|style|textarea|title|xmp';
+
     private static bool $booted = false;
 
     private static ?self $instance = null;
@@ -167,6 +178,12 @@ final class Plugin
         // The comment-content block strips the tags after the
         // comment_text chain, so its output needs the same restore.
         add_filter('render_block_core/comment-content', [$this, 'filterPendingCommentBlock'], 10, 3);
+        // Priority 9: before the save-time KSES chain (wp_filter_kses at
+        // 10, balanceTags at 50), which would remove atomic elements
+        // such as <textarea> together with the Texy source between the
+        // tags. See protectGuestSource().
+        add_filter('pre_comment_content', [$this, 'protectCommentSource'], 9);
+        add_filter('pre_term_description', [$this, 'protectTermDescriptionSource'], 9);
         add_filter('term_description', [$this, 'filterTermDescription'], 9, 3);
         add_filter('use_block_editor_for_post_type', [$this, 'disableBlockEditor'], 10, 2);
         add_filter('user_can_richedit', [$this, 'disableRichEdit']);
@@ -808,6 +825,68 @@ final class Plugin
     public function filterExcerptRss(string $excerpt): string
     {
         return $this->filterExcerpt($excerpt);
+    }
+
+    /**
+     * Keeps atomic HTML elements in a comment source through the
+     * save-time KSES chain; see protectGuestSource().
+     */
+    public function protectCommentSource(string $commentText): string
+    {
+        if ($this->settings->get('comments') !== true) {
+            return $commentText;
+        }
+
+        return self::protectGuestSource($commentText);
+    }
+
+    /**
+     * Same protection for a term description source.
+     */
+    public function protectTermDescriptionSource(string $description): string
+    {
+        if ($this->settings->get('terms') !== true) {
+            return $description;
+        }
+
+        return self::protectGuestSource($description);
+    }
+
+    /**
+     * Encodes the opening `<` of atomic HTML elements as an entity, so
+     * WordPress 7.2 `wp_kses()` on save cannot remove the element
+     * together with the Texy source between its tags.
+     *
+     * The stored form stays safe without the plugin: a browser shows
+     * `&lt;textarea>` as text, never as an element, so deactivation or
+     * switching Texy comments off cannot turn a stored comment into raw
+     * HTML. The guest render decodes the entity back before Texy runs
+     * (renderGuestContent()), where the tag is escaped like any other
+     * raw HTML and code samples show the tag, not the entity. Encoding
+     * only a literal `<` makes the filter idempotent: editing and
+     * re-saving a stored comment does not double-encode it. Other
+     * disallowed tags (form, div, …) lose only their tags in KSES and
+     * keep their content, so they need no protection.
+     */
+    private static function protectGuestSource(string $source): string
+    {
+        return preg_replace(
+            '~<(?=/?(?:' . self::GUEST_ATOMIC_TAGS . ')(?:[\s/>]))~i',
+            '&lt;',
+            $source,
+        ) ?? $source;
+    }
+
+    /**
+     * Inverse of protectGuestSource() for the guest render.
+     */
+    private static function unprotectGuestSource(string $source): string
+    {
+        return preg_replace(
+            '~&lt;(?=/?(?:' . self::GUEST_ATOMIC_TAGS . ')(?:[\s/>]))~i',
+            '<',
+            $source,
+        ) ?? $source;
     }
 
     /**
@@ -1903,6 +1982,11 @@ final class Plugin
      */
     private function renderGuestContent(string $source): string
     {
+        // Atomic elements were stored with an encoded `<` so the
+        // save-time KSES chain could not eat their content; restore
+        // the source and let the guest profile escape the tags.
+        $source = self::unprotectGuestSource($source);
+
         if (strlen($source) > self::MAX_GUEST_SOURCE_LENGTH) {
             return Renderer::fallback($source);
         }

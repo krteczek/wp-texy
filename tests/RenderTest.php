@@ -48,6 +48,41 @@ final class RenderTest extends TestCase
         self::assertStringContainsString('&lt;script&gt;', $html);
     }
 
+    /**
+     * @return list<array{string}>
+     */
+    public static function forbiddenTags(): array
+    {
+        return [
+            ['textarea'],
+            ['script'],
+            ['style'],
+            ['iframe'],
+            ['title'],
+            ['xmp'],
+            ['form'],
+            ['object'],
+            ['button'],
+            ['div'],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('forbiddenTags')]
+    public function guestForbiddenTagsKeepTheirContent(string $tag): void
+    {
+        // Petr's live comment: <textarea> swallowed the whole text
+        // between the tags. The guest render must escape the tag and
+        // keep the content; no raw HTML may pass.
+        $html = $this->render(0, "Před <{$tag}>obsah uvnitř</{$tag}> po");
+
+        self::assertStringContainsString('obsah', $html);
+        self::assertStringContainsString('uvnitř', $html);
+        self::assertStringContainsString('&lt;' . $tag . '&gt;', $html);
+        self::assertStringNotContainsString('<' . $tag . '>', $html);
+        self::assertStringNotContainsString('</' . $tag . '>', $html);
+    }
+
     #[Test]
     public function authorKeepsOnlyKsesAllowedTags(): void
     {

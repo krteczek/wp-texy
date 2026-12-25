@@ -65,6 +65,67 @@ final class PluginOtherContentTest extends TestCase
     }
 
     #[Test]
+    public function commentSourceAtomicTagsSurviveSaveAndRender(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];
+
+        // WordPress 7.2 wp_kses() removes atomic elements (textarea,
+        // script, …) together with their content on save. The stored
+        // form encodes their `<`, so the source between the tags
+        // survives and stays safe even without the plugin.
+        $source = "- Rozšíří `<textarea>` o editor.\n- Další položka\n\n"
+            . "Před <script>alert(1)</script> a <iframe>obsah</iframe> po";
+        $stored = $this->plugin->protectCommentSource($source);
+
+        self::assertStringContainsString('&lt;textarea>', $stored);
+        self::assertStringContainsString('&lt;script>alert(1)&lt;/script>', $stored);
+        self::assertStringContainsString('&lt;iframe>obsah&lt;/iframe>', $stored);
+        self::assertStringNotContainsString('<textarea>', $stored);
+        self::assertStringNotContainsString('<script>', $stored);
+        // Editing and re-saving must not double-encode.
+        self::assertSame($stored, $this->plugin->protectCommentSource($stored));
+
+        $html = $this->plugin->filterComment($stored);
+
+        self::assertStringContainsString('Další položka', $html);
+        self::assertStringContainsString('alert(1)', $html);
+        self::assertStringContainsString('obsah', $html);
+        // The tag shows as text, also inside the code span — not as
+        // the stored entity and never as raw HTML.
+        self::assertStringContainsString('<code>&lt;textarea&gt;</code>', $html);
+        self::assertStringNotContainsString('&amp;lt;', $html);
+        self::assertStringNotContainsString('<textarea>', $html);
+        self::assertStringNotContainsString('<script>', $html);
+        self::assertStringNotContainsString('<iframe>', $html);
+    }
+
+    #[Test]
+    public function commentSourceIsUntouchedWhenCommentsAreDisabled(): void
+    {
+        $source = 'Před <textarea>obsah</textarea> po';
+
+        self::assertSame($source, $this->plugin->protectCommentSource($source));
+    }
+
+    #[Test]
+    public function termDescriptionAtomicTagsSurviveSaveAndRender(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['terms' => true];
+
+        $stored = $this->plugin->protectTermDescriptionSource(
+            'Před <textarea>obsah uvnitř</textarea> po',
+        );
+
+        self::assertStringContainsString('&lt;textarea>obsah uvnitř&lt;/textarea>', $stored);
+
+        $html = $this->plugin->filterTermDescription($stored, 5, 'category');
+
+        self::assertStringContainsString('obsah', $html);
+        self::assertStringContainsString('&lt;textarea&gt;', $html);
+        self::assertStringNotContainsString('<textarea>', $html);
+    }
+
+    #[Test]
     public function commentLinksAreNofollow(): void
     {
         \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];
