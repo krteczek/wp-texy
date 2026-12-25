@@ -879,12 +879,23 @@ final class Plugin
 
     /**
      * Inverse of protectGuestSource() for the guest render.
+     *
+     * The stored form is not always the one protectGuestSource()
+     * produced: the save-time KSES chain also encodes the closing
+     * `>` of the protected tag, so a comment stored through
+     * pre_comment_content carries `&lt;textarea&gt;`, attributes
+     * included (`&lt;script src="x"&gt;`). Both forms must restore
+     * the whole tag, otherwise Texy shows the entity in code samples
+     * (`&amp;lt;textarea&amp;gt;`). An attribute value containing
+     * `&gt;` ends the match early; the rest stays plain text and the
+     * guest profile escapes the tag either way, so this cannot
+     * smuggle raw HTML through.
      */
     private static function unprotectGuestSource(string $source): string
     {
-        return preg_replace(
-            '~&lt;(?=/?(?:' . self::GUEST_ATOMIC_TAGS . ')(?:[\s/>]))~i',
-            '<',
+        return preg_replace_callback(
+            '~&lt;(/?(?:' . self::GUEST_ATOMIC_TAGS . ')(?:[^&]|&(?!gt;))*?)(?:&gt;|>)~i',
+            static fn (array $matches): string => '<' . $matches[1] . '>',
             $source,
         ) ?? $source;
     }
