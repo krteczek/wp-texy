@@ -120,6 +120,9 @@ For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it
 == Changelog ==
 
 = 0.2.0 =
+* Fixed: a PHP code block in a Texy comment or term description survives saving whole; KSES no longer eats the beginning of a `<?php` block or double-escapes arrows, and code samples show `<?php`, `->`, `?>` and `<script>` exactly as written.
+* Fixed: text between forbidden atomic HTML tags (`textarea`, `script`, `iframe`, ...) in a Texy comment or term description no longer disappears on save.
+* Fixed: a pending comment preview keeps its Texy formatting, with links unwrapped to plain text so an unapproved comment gains no clickable spam link.
 * Changed: the Texy source now lives in `post_content_filtered` and `post_content` holds safe fallback HTML, so deactivation is no longer a security risk and search/RSS see finished HTML. Legacy posts convert on their next save or via `wp texy migrate-filtered [--apply]` (dry-run by default, idempotent). New REST field `texy_source` for editor integrations.
 * Fixed: revisions and autosaves keep the Texy source whole in `post_content_filtered`, so restoring a revision or previewing an autosave no longer loses HTML code samples.
 * Security: KSES is never disabled; only the Texy source in `post_content_filtered` is restored for Texy posts. Uninstall keeps the flag, snapshot and source; multisite uninstall cleans derived data on every site.
