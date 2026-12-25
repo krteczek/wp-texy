@@ -100,6 +100,43 @@ final class PluginOtherContentTest extends TestCase
     }
 
     #[Test]
+    public function commentPhpCodeBlockSurvivesSaveAndRender(): void
+    {
+        \WpTexyStubs::$options[Settings::OPTION] = ['comments' => true];
+
+        // Petr's live comment: KSES read `<?php … <script>` as one
+        // bogus tag and ate the beginning of the code block, and the
+        // arrows it encoded as `-&gt;` rendered double-escaped.
+        $source = "/--code php\n<?php\nrequire __DIR__ . '/vendor/autoload.php';\n\n"
+            . "\$texy = new Texy\\Texy();\n"
+            . "// instance Texy povoluje raw HTML včetně <script>, libovolné třídy\n"
+            . "Texy\\Configurator::safeMode(\$texy, true);\n\n"
+            . "\$attributes = Texyla\\editor()->getAttributes(\$texy);\n?>\n\\--";
+        $protected = $this->plugin->protectCommentSource($source);
+
+        self::assertStringContainsString('&lt;?php', $protected);
+        self::assertStringContainsString('&lt;script>', $protected);
+        self::assertStringNotContainsString('<?php', $protected);
+        self::assertStringNotContainsString('<script>', $protected);
+        // Editing and re-saving the stored form must not double-encode.
+        self::assertSame($protected, $this->plugin->protectCommentSource($protected));
+
+        // The save-time KSES chain encodes every remaining `>` (and a
+        // bare `&`) as an entity; that is the stored form.
+        $stored = strtr($protected, ['>' => '&gt;', '& ' => '&amp; ']);
+        $html = $this->plugin->filterComment($stored);
+
+        self::assertStringContainsString('<code>&lt;?php', $html);
+        self::assertStringContainsString("require __DIR__ . '/vendor/autoload.php';", $html);
+        self::assertStringContainsString('&lt;script&gt;, libovolné třídy', $html);
+        self::assertStringContainsString('Texyla\\editor()-&gt;getAttributes', $html);
+        self::assertStringContainsString("?&gt;</code>", $html);
+        self::assertStringNotContainsString('&amp;gt;', $html);
+        self::assertStringNotContainsString('&amp;lt;', $html);
+        self::assertStringNotContainsString('<script>', $html);
+    }
+
+    #[Test]
     public function commentSourceIsUntouchedWhenCommentsAreDisabled(): void
     {
         $source = 'Před <textarea>obsah</textarea> po';

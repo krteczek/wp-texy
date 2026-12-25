@@ -507,6 +507,43 @@ final class PluginIntegrationTest extends TestCase
     }
 
     #[Test]
+    public function commentPhpCodeBlockSurvivesSaveKsesChain(): void
+    {
+        // Petr's live comment: KSES read `<?php … <script>` as one
+        // bogus tag and ate the beginning of the PHP code block up to
+        // the `>` of the <script> mentioned in a PHP comment, and the
+        // arrows it stored as `-&gt;` rendered double-escaped.
+        $settingsFilter = static fn (): array => ['comments' => true];
+        add_filter('pre_option_wp_texy_settings', $settingsFilter);
+        kses_init();
+
+        try {
+            $source = "/--code php\n<?php\nrequire __DIR__ . '/vendor/autoload.php';\n\n"
+                . "\$texy = new Texy\\Texy();\n"
+                . "// instance Texy povoluje raw HTML včetně <script>, libovolné třídy\n"
+                . "Texy\\Configurator::safeMode(\$texy, true);\n\n"
+                . "\$attributes = Texyla\\editor()->getAttributes(\$texy);\n?>\n\\--";
+            $stored = wp_unslash((string) apply_filters('pre_comment_content', wp_slash($source)));
+            $html = Plugin::instance()->filterComment($stored);
+        } finally {
+            remove_filter('pre_option_wp_texy_settings', $settingsFilter);
+        }
+
+        self::assertStringContainsString("require __DIR__ . '/vendor/autoload.php';", $stored);
+        self::assertStringNotContainsString('<?php', $stored);
+        self::assertStringNotContainsString('<script>', $stored);
+
+        self::assertStringContainsString('<code>&lt;?php', $html);
+        self::assertStringContainsString("require __DIR__ . '/vendor/autoload.php';", $html);
+        self::assertStringContainsString('&lt;script&gt;, libovolné třídy', $html);
+        self::assertStringContainsString('Texyla\\editor()-&gt;getAttributes', $html);
+        self::assertStringContainsString('?&gt;</code>', $html);
+        self::assertStringNotContainsString('&amp;gt;', $html);
+        self::assertStringNotContainsString('&amp;lt;', $html);
+        self::assertStringNotContainsString('<script>', $html);
+    }
+
+    #[Test]
     public function cacheIsNotUsedWhenCustomSyntaxHasNoFingerprint(): void
     {
         $localeFilter = static fn (): string => 'cs_CZ';
