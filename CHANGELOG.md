@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The admin comment reply box on the post screen no longer shows HTML QuickTags when Texy comments are enabled; the reply is Texy source like any other comment.
+
 ## [0.2.1] - 2026-12-27
 
 ### Fixed

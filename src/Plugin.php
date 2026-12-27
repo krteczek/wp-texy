@@ -1265,7 +1265,16 @@ final class Plugin
      */
     public function texyEditorSettings(array $settings, string $editorId): array
     {
-        if ($editorId !== 'content' || (!$this->isTexyEditorScreen() && !$this->isTexyCommentEditorScreen())) {
+        // The admin comment reply box ('replycontent' on the post screen)
+        // writes Texy source too once Texy comments are enabled; its HTML
+        // QuickTags would insert markup the guest profile then strips.
+        $isCommentReply = $editorId === 'replycontent'
+            && $this->settings->get('comments') === true;
+
+        if (
+            !$isCommentReply
+            && ($editorId !== 'content' || (!$this->isTexyEditorScreen() && !$this->isTexyCommentEditorScreen()))
+        ) {
             return $settings;
         }
 
