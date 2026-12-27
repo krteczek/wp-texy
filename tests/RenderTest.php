@@ -325,6 +325,19 @@ final class RenderTest extends TestCase
     }
 
     #[Test]
+    public function guestCanUseNamedLinks(): void
+    {
+        // Live guest comment on wp.krteczek.cz: without SpanQuotes the
+        // quoted link syntax stayed literal, only the URL autolinked.
+        $html = $this->render(0, '"Texy":https://texy.deegee.dev');
+
+        self::assertStringContainsString(
+            '<a href="https://texy.deegee.dev" rel="nofollow">Texy</a>',
+            $html,
+        );
+    }
+
+    #[Test]
     public function guestStillCannotUseHeadingsOrImages(): void
     {
         self::assertStringNotContainsString('<h3', $this->render(0, '### nadpis'));

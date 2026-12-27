@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The `guest` profile now includes `SpanQuotes`, so named Texy links (`"text":https://…`) parse in guest comments instead of staying literal with only the bare URL autolinked. Found with a live guest comment on wp.krteczek.cz. `Profiles::VERSION` bumped from 5 to 6.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

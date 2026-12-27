@@ -27,7 +27,7 @@ final class Profiles
     public const TRUSTED = 'trusted';
 
     /** Profile definition version. Changing the profiles = a new version. */
-    public const VERSION = 5;
+    public const VERSION = 6;
 
     /**
      * Default map of Texy syntaxes per profile.
@@ -51,6 +51,9 @@ final class Profiles
             Syntax::EmphasisSingleAsterisk => true,
             Syntax::CodeSpan => true,
             Syntax::PhraseLink => true,
+            // SpanQuotes carries the quoted-phrase syntax PhraseLink
+            // needs; without it named links never parse for guests.
+            Syntax::SpanQuotes => true,
             Syntax::AutolinkUrl => true,
             Syntax::AutolinkEmail => true,
             Syntax::BlockQuote => true,
