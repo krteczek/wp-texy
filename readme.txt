@@ -4,7 +4,7 @@ Tags: texy, markup, typography, content, czech
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 8.4
-Stable tag: 0.2.0
+Stable tag: 0.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ Text-to-HTML processing with Texy! for WordPress: engine, security profiles and 
 
 == Description ==
 
-WP Texy! lets authors write content in the Texy! 4 syntax. The Texy source is stored as the post content and rendered to HTML on output, so the original text is never lost.
+WP Texy! lets authors write content in the Texy! 4 syntax. The Texy source is stored separately in `post_content_filtered` and `post_content` holds safe fallback HTML rendered under the author's policy, so the original text is never lost and deactivation is not a security risk.
 
 The plugin provides:
 
@@ -118,6 +118,9 @@ To read a post's Texy source from another plugin, use `wp_texy_source( $post_id 
 For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it returns the intersection of the post policy (author and stored snapshot) and the policy of the user saving or previewing, built the same way as when the snapshot is stored on save. Do not intersect two `wp_texy_policy()` calls yourself — a `wp_texy_policy` filter narrowing by `saver_id` would then apply on save but not in the preview. Invalid IDs and errors fail closed to the strictest policy.
 
 == Changelog ==
+
+= 0.2.1 =
+* Fixed: named Texy links (`"text":https://…`) now parse in guest comments; the guest profile was missing the quoted-phrase syntax they need, so only the bare URL autolinked. Profile definition version bumped to 6.
 
 = 0.2.0 =
 * Fixed: a PHP code block in a Texy comment or term description survives saving whole; KSES no longer eats the beginning of a `<?php` block or double-escapes arrows, and code samples show `<?php`, `->`, `?>` and `<script>` exactly as written.
