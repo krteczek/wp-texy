@@ -1,7 +1,7 @@
 # WP Texy! – Architektura
 
 - **Stav dokumentu:** platná architektonická specifikace
-- **Verze pluginu:** 0.2.1
+- **Verze pluginu:** 0.2.2
 - **Veřejné API:** 1
 - **Minimální PHP:** 8.4
 - **Minimální WordPress:** 7.0
