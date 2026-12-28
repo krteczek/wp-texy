@@ -19,8 +19,10 @@ final class PolicyStore
     public const META = '_wp_texy_policy';
 
     /**
-     * Fingerprint of the content (post_content + post_excerpt) that the
-     * snapshot belongs to.
+     * Fingerprint of the Texy source and post_excerpt that the snapshot
+     * belongs to. The source comes from FilteredSourceStore::sourceForPost()
+     * (post_content_filtered, or post_content for a legacy post), never
+     * from the fallback HTML in post_content.
      *
      * It distinguishes a save that actually changed the content from a mere
      * cache rebuild or metadata edit: only a content change may recompute
@@ -87,7 +89,8 @@ final class PolicyStore
     }
 
     /**
-     * Content fingerprint stored with the snapshot, or null for older posts.
+     * Source-and-excerpt fingerprint stored with the snapshot, or null
+     * for older posts.
      */
     public static function hashForPost(int $postId): ?string
     {
@@ -108,7 +111,9 @@ final class PolicyStore
     }
 
     /**
-     * Fingerprint of the source the snapshot is bound to.
+     * Fingerprint of the Texy source and excerpt the snapshot is bound
+     * to. Despite the parameter name, $content is the source returned by
+     * FilteredSourceStore::sourceForPost(), not fallback HTML.
      */
     public static function contentHash(string $content, string $excerpt): string
     {
