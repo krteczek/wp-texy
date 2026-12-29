@@ -31,9 +31,6 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
-      - name: Check synced Texyla
-        run: php tools/check-sync.php
-
       - name: Unit tests
         run: vendor/bin/phpunit
 
@@ -66,19 +63,8 @@ jobs:
           --health-retries=5
 
     steps:
-      - name: Checkout wp-texyla
+      - name: Checkout
         uses: actions/checkout@v7
-
-      # Závislost sleduje větev: develop wp-texyla se testuje proti
-      # developu wp-texy, main (a tag vydání přes workflow_call, kde
-      # ref_name je tag) proti mainu wp-texy, tedy vydanému stavu.
-      # Při překlopení develop -> main se nic ručně nepřepíná.
-      - name: Checkout wp-texy
-        uses: actions/checkout@v7
-        with:
-          repository: krteczek/wp-texy
-          path: wp-texy-src
-          ref: ${{ (github.head_ref || github.ref_name) == 'develop' && 'develop' || 'main' }}
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -88,36 +74,48 @@ jobs:
           coverage: none
 
       - name: Install dependencies
-        run: |
-          composer install --no-interaction --prefer-dist --no-progress
-          composer install --working-dir=wp-texy-src --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Install WP-CLI
         run: |
-          set -euo pipefail
           curl -sS -o /usr/local/bin/wp https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
           chmod +x /usr/local/bin/wp
 
       - name: Install WordPress
         run: |
-          set -euo pipefail
           mkdir -p /tmp/wp
           wp core download --path=/tmp/wp --version=${{ matrix.wp }} --allow-root
           wp config create --path=/tmp/wp --dbname=wordpress --dbuser=root --dbpass=root --dbhost=127.0.0.1:3306 --allow-root
-          wp core install --path=/tmp/wp --url=http://localhost --title="WP Texyla CI" --admin_user=admin --admin_password=admin-password --admin_email=ci@example.com --skip-email --allow-root
-          ln -s "$GITHUB_WORKSPACE/wp-texy-src" /tmp/wp/wp-content/plugins/wp-texy
-          ln -s "$GITHUB_WORKSPACE" /tmp/wp/wp-content/plugins/wp-texyla
-          wp plugin activate wp-texy wp-texyla --path=/tmp/wp --allow-root
+          wp core install --path=/tmp/wp --url=http://localhost --title="WP Texy CI" --admin_user=admin --admin_password=password --admin_email=ci@example.com --skip-email --allow-root
+          ln -s "$GITHUB_WORKSPACE" /tmp/wp/wp-content/plugins/wp-texy
+          wp plugin activate wp-texy --path=/tmp/wp --allow-root
 
       - name: Integration tests
         env:
           WP_LOAD_PATH: /tmp/wp/wp-load.php
-          WP_TEXYLA_REQUIRE_INTEGRATION: '1'
+          WP_TEXY_REQUIRE_INTEGRATION: '1'
         run: vendor/bin/phpunit -c phpunit-integration.xml
 
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      WP_VERSION: '7.2'
 
     steps:
       - name: Checkout
@@ -130,32 +128,86 @@ jobs:
           tools: composer:v2
           coverage: none
 
-      - name: Check synced Texyla
-        run: php tools/check-sync.php
+      - name: Install production dependencies
+        run: composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
 
       - name: Build installable ZIP
         run: php tools/build-zip.php
 
       - name: Verify package structure
-        run: php tools/check-package.php build/wp-texyla.zip
+        run: php tools/check-package.php build/wp-texy.zip
 
       - name: Verify deterministic build
         run: |
           set -euo pipefail
           php tools/build-zip.php
-          FIRST=$(sha256sum build/wp-texyla.zip | awk '{print $1}')
+          FIRST=$(sha256sum build/wp-texy.zip | awk '{print $1}')
           sleep 1
           php tools/build-zip.php
-          SECOND=$(sha256sum build/wp-texyla.zip | awk '{print $1}')
+          SECOND=$(sha256sum build/wp-texy.zip | awk '{print $1}')
           test "$FIRST" = "$SECOND"
+
+      - name: Verify build failure preserves previous ZIP
+        run: |
+          set -euo pipefail
+          cp build/wp-texy.zip /tmp/wp-texy-previous.zip
+          restore() { mv readme.txt.audit-bak readme.txt 2>/dev/null || true; }
+          trap restore EXIT
+          mv readme.txt readme.txt.audit-bak
+          if php tools/build-zip.php; then
+            echo "Build měl selhat při chybějícím readme.txt."
+            exit 1
+          fi
+          restore
+          trap - EXIT
+          cmp /tmp/wp-texy-previous.zip build/wp-texy.zip
+
+      - name: Verify final ZIP replacement failure preserves previous ZIP
+        run: |
+          set -euo pipefail
+          cp build/wp-texy.zip /tmp/wp-texy-before-replace.zip
+          chmod 0555 build
+          restore_permissions() { chmod 0755 build 2>/dev/null || true; }
+          trap restore_permissions EXIT
+          if php tools/build-zip.php; then
+            echo "Build měl selhat při read-only build/."
+            exit 1
+          fi
+          restore_permissions
+          trap - EXIT
+          cmp /tmp/wp-texy-before-replace.zip build/wp-texy.zip
 
       - name: Upload installable ZIP
         uses: actions/upload-artifact@v7
         with:
-          name: wp-texyla-test-build
-          path: build/wp-texyla.zip
+          name: wp-texy-test-build
+          path: build/wp-texy.zip
           if-no-files-found: error
           retention-days: 14
+
+      - name: Install WP-CLI
+        run: |
+          set -euo pipefail
+          curl -sS -o /usr/local/bin/wp https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+          chmod +x /usr/local/bin/wp
+
+      - name: Verify clean WordPress installation
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wp
+          wp core download --path=/tmp/wp --version="$WP_VERSION" --allow-root
+          wp config create --path=/tmp/wp --dbname=wordpress --dbuser=root --dbpass=root --dbhost=127.0.0.1:3306 --allow-root
+          wp core install --path=/tmp/wp --url=http://localhost --title="WP Texy package" --admin_user=admin --admin_password=password --admin_email=package@example.com --skip-email --allow-root
+          unzip -q build/wp-texy.zip -d /tmp/wp/wp-content/plugins/
+          wp plugin activate wp-texy --path=/tmp/wp --allow-root
+
+          cat > /tmp/wp-texy-smoke.php <<'PHP'
+          <?php
+          echo wp_texy_render('**ok**', ['author_id' => 0]);
+          PHP
+
+          OUTPUT=$(wp eval-file /tmp/wp-texy-smoke.php --path=/tmp/wp --allow-root)
+          grep -q '<strong>ok</strong>' <<<"$OUTPUT"
 
   package-windows:
     runs-on: windows-latest
@@ -172,12 +224,19 @@ jobs:
           tools: composer:v2
           coverage: none
 
-      - name: Check synced Texyla
-        run: php tools/check-sync.php
+      - name: Install production dependencies
+        run: composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
 
-      - name: Build installable ZIP
-        run: php tools/build-zip.php
-
-      - name: Verify package structure
-        run: php tools/check-package.php build/wp-texyla.zip
+      - name: Build and verify ZIP
+        shell: pwsh
+        run: |
+          php tools/build-zip.php
+          php tools/check-package.php build/wp-texy.zip
+          $first = (Get-FileHash build/wp-texy.zip -Algorithm SHA256).Hash
+          Start-Sleep -Seconds 1
+          php tools/build-zip.php
+          $second = (Get-FileHash build/wp-texy.zip -Algorithm SHA256).Hash
+          if ($first -ne $second) {
+            throw "ZIP is not deterministic."
+          }
 
