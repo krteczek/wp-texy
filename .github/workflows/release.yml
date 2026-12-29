@@ -118,3 +118,4 @@ jobs:
         with:
           files: build/wp-texyla.zip
           generate_release_notes: true
+
