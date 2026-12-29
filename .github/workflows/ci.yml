@@ -180,3 +180,4 @@ jobs:
 
       - name: Verify package structure
         run: php tools/check-package.php build/wp-texyla.zip
+
