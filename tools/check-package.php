@@ -50,6 +50,12 @@ $required = [
     'wp-texy/readme.txt',
     'wp-texy/LICENSE',
     'wp-texy/CHANGELOG.md',
+    'wp-texy/assets/icon.svg',
+    'wp-texy/assets/banner.svg',
+    'wp-texy/assets/icon-128x128.png',
+    'wp-texy/assets/icon-256x256.png',
+    'wp-texy/assets/banner-772x250.png',
+    'wp-texy/assets/banner-1544x500.png',
 ];
 
 $forbidden = [

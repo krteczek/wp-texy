@@ -213,7 +213,7 @@ function validateInputs(string $root): void
         }
     }
 
-    foreach (['src', 'languages', 'vendor'] as $directory) {
+    foreach (['src', 'languages', 'vendor', 'assets'] as $directory) {
         if (!is_dir($root . '/' . $directory)) {
             fail('Missing required directory: ' . $directory);
         }
@@ -299,7 +299,7 @@ function buildArchive(string $root, string $tempDir): string
         }
     }
 
-    foreach (['src', 'languages', 'vendor'] as $directory) {
+    foreach (['src', 'languages', 'vendor', 'assets'] as $directory) {
         copyTree(
             $root . '/' . $directory,
             $stageDir . '/' . $directory,

@@ -4,7 +4,7 @@ Tags: texy, markup, typography, content, czech
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 8.4
-Stable tag: 0.2.2
+Stable tag: 0.2.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -118,6 +118,9 @@ To read a post's Texy source from another plugin, use `wp_texy_source( $post_id 
 For an editor preview, use `wp_texy_effective_policy( $post_id, $saver_id )`: it returns the intersection of the post policy (author and stored snapshot) and the policy of the user saving or previewing, built the same way as when the snapshot is stored on save. Do not intersect two `wp_texy_policy()` calls yourself — a `wp_texy_policy` filter narrowing by `saver_id` would then apply on save but not in the preview. Invalid IDs and errors fail closed to the strictest policy.
 
 == Changelog ==
+
+= 0.2.3 =
+* Added: brand assets (icon and banner, SVG and PNG) included in the plugin ZIP.
 
 = 0.2.2 =
 * Fixed: the admin comment reply box on the post screen no longer shows HTML QuickTags when Texy comments are enabled; the reply is Texy source like any other comment.
